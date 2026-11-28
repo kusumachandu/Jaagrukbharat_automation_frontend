@@ -46,6 +46,7 @@ function buildPayload(
   inputs: WorkflowInput[],
   keepSignedIn?: boolean,
   applicationRule?: ApplicationRule,
+  autoSolveCaptcha?: boolean,
 ) {
   return {
     name,
@@ -54,6 +55,7 @@ function buildPayload(
     // Only present once someone has chosen a value, so workflows that never
     // use it are saved exactly as before.
     ...(keepSignedIn === undefined ? {} : { keepSignedIn }),
+    ...(autoSolveCaptcha === undefined ? {} : { autoSolveCaptcha }),
     // Set by scripts, not editable here — but saving must not wipe it.
     ...(applicationRule ? { applicationRule: { referencePattern: applicationRule.referencePattern, ...(applicationRule.referenceLabel ? { referenceLabel: applicationRule.referenceLabel } : {}) } } : {}),
     steps: steps.map((s, i) => ({
@@ -132,6 +134,7 @@ interface WorkflowBuilderProps {
   initialInputs?: WorkflowInput[];
   initialKeepSignedIn?: boolean;
   initialApplicationRule?: ApplicationRule;
+  initialAutoSolveCaptcha?: boolean;
 }
 
 export function WorkflowBuilder({
@@ -143,6 +146,7 @@ export function WorkflowBuilder({
   initialInputs = [],
   initialKeepSignedIn,
   initialApplicationRule,
+  initialAutoSolveCaptcha,
 }: WorkflowBuilderProps) {
   const router = useRouter();
   const [name, setName] = useState(initialName);
@@ -152,6 +156,9 @@ export function WorkflowBuilder({
   const [inputs, setInputs] = useState<WorkflowInput[]>(initialInputs);
   const [keepSignedIn, setKeepSignedIn] = useState<boolean | undefined>(
     initialKeepSignedIn,
+  );
+  const [autoSolveCaptcha, setAutoSolveCaptcha] = useState<boolean | undefined>(
+    initialAutoSolveCaptcha,
   );
   // Whether a sign-in to the target website is currently saved (never its contents).
   const [signIn, setSignIn] = useState<SavedSignInStatus | null>(null);
@@ -165,7 +172,7 @@ export function WorkflowBuilder({
   const [error, setError] = useState<string | null>(null);
 
   const currentSnapshot = JSON.stringify(
-    buildPayload(name, description, trigger, steps, inputs, keepSignedIn, initialApplicationRule),
+    buildPayload(name, description, trigger, steps, inputs, keepSignedIn, initialApplicationRule, autoSolveCaptcha),
   );
   const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
   const dirty = currentSnapshot !== savedSnapshot;
@@ -298,7 +305,7 @@ export function WorkflowBuilder({
     }
     setSaving(true);
     try {
-      const payload = buildPayload(name, description, trigger, steps, inputs, keepSignedIn, initialApplicationRule);
+      const payload = buildPayload(name, description, trigger, steps, inputs, keepSignedIn, initialApplicationRule, autoSolveCaptcha);
       if (workflowId) {
         // Stay on the page (and keep any open step editor open) — all the
         // state here is already what was just saved.
@@ -378,6 +385,18 @@ export function WorkflowBuilder({
 
         <div className="flex items-center gap-3 shrink-0">
           <TriggerSelect trigger={trigger} onChange={setTrigger} />
+          <label
+            className="flex items-center gap-1.5 text-xs text-text-muted cursor-pointer"
+            title="Read this workflow's CAPTCHAs automatically; a person is asked when that fails. Off: a person types every CAPTCHA"
+          >
+            <input
+              type="checkbox"
+              data-testid="auto-solve-captcha"
+              checked={autoSolveCaptcha === true}
+              onChange={(e) => setAutoSolveCaptcha(e.target.checked)}
+            />
+            Auto-solve CAPTCHA
+          </label>
           <div className="flex flex-col items-start">
             <label
               className="flex items-center gap-1.5 text-xs text-text-muted cursor-pointer"

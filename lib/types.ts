@@ -207,6 +207,8 @@ export interface Workflow {
   inputs?: WorkflowInput[];
   // Reuse the target website's sign-in between runs (not this app's login).
   keepSignedIn?: boolean;
+  // Read this workflow's CAPTCHAs automatically; off = a person types them.
+  autoSolveCaptcha?: boolean;
   isActive: boolean;
   version: number;
   isDeleted: boolean;
