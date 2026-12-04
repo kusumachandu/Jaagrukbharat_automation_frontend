@@ -4,6 +4,7 @@ import './globals.css';
 import { AuthProvider } from '@/lib/auth-context';
 import { RailNav } from '@/components/RailNav';
 import { AttentionAlert } from '@/components/AttentionAlert';
+import { RoleGate } from '@/components/RoleGate';
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
@@ -26,7 +27,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AttentionAlert />
           <div className="flex h-screen overflow-hidden">
             <RailNav />
-            <main className="flex-1 min-w-0 h-screen overflow-y-auto">{children}</main>
+            <main className="flex-1 min-w-0 h-screen overflow-y-auto">
+              <RoleGate>{children}</RoleGate>
+            </main>
           </div>
         </AuthProvider>
       </body>

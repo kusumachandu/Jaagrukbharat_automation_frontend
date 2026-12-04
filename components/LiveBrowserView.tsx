@@ -71,7 +71,7 @@ export function LiveBrowserView({
   useEffect(() => {
     if (!active) return;
 
-    // The login token lets the server tell who is sending input; watching works without it.
+    // The server needs the login token both to show the picture and to accept input.
     const socket = io(`${WS_BASE}/live-view`, {
       transports: ["websocket"],
       auth: { token: getToken() ?? "" },

@@ -4,11 +4,12 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { useRouter } from 'next/navigation';
 import { api, getToken, setToken, clearToken, setReadOnly, ApiError } from './api';
 
-export type Role = 'super_admin' | 'user' | 'observer';
+export type Role = 'super_admin' | 'operator' | 'observer';
+export type SignupRole = Exclude<Role, 'super_admin'>;
 
 export const ROLE_LABEL: Record<Role, string> = {
   super_admin: 'Super Admin',
-  user: 'User',
+  operator: 'Operator',
   observer: 'Observer',
 };
 
@@ -24,9 +25,11 @@ interface AuthContextValue {
   /** Observers can look at everything but change nothing. */
   readOnly: boolean;
   isSuperAdmin: boolean;
+  /** Operators work only on the runs given to them. */
+  isOperator: boolean;
   login: (email: string, password: string) => Promise<void>;
   /** Resolves with a message when the account must be approved first (no sign-in happens), else nothing. */
-  signup: (email: string, password: string) => Promise<string | void>;
+  signup: (email: string, password: string, role?: SignupRole) => Promise<string | void>;
   logout: () => void;
 }
 
@@ -66,17 +69,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   function signIn(res: SignedIn) {
     setToken(res.accessToken);
     setUser({ userId: res.userId, email: res.email, role: res.role });
-    router.push('/workflows');
+    router.push(res.role === 'operator' ? '/sessions' : '/workflows');
   }
 
   async function login(email: string, password: string) {
     signIn(await api.post<SignedIn>('/auth/login', { email, password }));
   }
 
-  async function signup(email: string, password: string) {
+  async function signup(email: string, password: string, role?: SignupRole) {
     const res = await api.post<SignedIn | { status: 'pending'; message: string }>('/auth/signup', {
       email,
       password,
+      role,
     });
     if ('accessToken' in res) return signIn(res);
     return res.message;
@@ -95,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         readOnly: user?.role === 'observer',
         isSuperAdmin: user?.role === 'super_admin',
+        isOperator: user?.role === 'operator',
         login,
         signup,
         logout,

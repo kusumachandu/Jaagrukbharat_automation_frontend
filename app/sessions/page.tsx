@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { operatorRetryBlock } from "@/lib/retry";
+import { AssignSelect, Operator, assignRuns, useOperators } from "@/components/Assignment";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useAuth } from "@/lib/auth-context";
@@ -74,7 +76,9 @@ export default function SessionsPage() {
 
 function Sessions() {
   const { user, loading } = useRequireAuth();
-  const { readOnly } = useAuth(); // Observers can look, but not retry
+  const { readOnly, isOperator, isSuperAdmin } = useAuth(); // Observers can look, but not retry
+  const operators = useOperators();
+  const [bulkBusy, setBulkBusy] = useState(false);
   const router = useRouter();
   const sp = useSearchParams();
   const [view, setView] = useViewMode("sessions", "grid");
@@ -87,6 +91,7 @@ function Sessions() {
   const from = sp.get("from") ?? undefined;
   const to = sp.get("to") ?? undefined;
   const qParam = sp.get("q") ?? "";
+  const assigned = sp.get("assigned") ?? "";
   const page = Math.max(1, Number(sp.get("page")) || 1);
   const pageSize = [12, 24, 48].includes(Number(sp.get("size"))) ? Number(sp.get("size")) : 12;
 
@@ -124,9 +129,10 @@ function Sessions() {
     const statuses = FILTERS.find((f) => f.id === filter)!.statuses;
     if (statuses.length) p.set("status", statuses.join(","));
     if (qParam) p.set("q", qParam);
+    if (assigned) p.set("assigned", assigned);
     return `/runs/page?${p.toString()}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, range, from, to, filter, qParam, tick]);
+  }, [page, pageSize, range, from, to, filter, qParam, assigned, tick]);
   const { data, loading: fetching, error } = useAnalytics<PageResponse>(user ? path : null, 5000);
 
   // past the last page (a filter shrank the list): go to the last one
@@ -148,6 +154,23 @@ function Sessions() {
     }
   }
 
+  // Super Admin: give every run shown on this page to one Operator.
+  async function assignPage(operatorId: string) {
+    const ids = (data?.items ?? []).map((r) => r._id);
+    const name = operators.find((o) => o.id === operatorId)?.label;
+    if (!ids.length || !window.confirm(`Give all ${ids.length} runs on this page to ${name}?`)) return;
+    setBulkBusy(true);
+    try {
+      await assignRuns(ids, operatorId);
+      setActionError(null);
+      setTick((n) => n + 1);
+    } catch (e) {
+      setActionError(e instanceof ApiError ? e.message : "Could not assign those runs");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function copy(key: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -165,19 +188,21 @@ function Sessions() {
   const n = (...s: RunStatus[]) => s.reduce((a, k) => a + (counts[k] ?? 0), 0);
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const props = { copied, retrying, readOnly, retry, copy };
+  const props = { copied, retrying, readOnly, retry, copy, operators };
   const scopeLabel = range === "all" ? "" : range === "custom" ? ` · ${from ?? "…"} → ${to ?? "…"}` : ` · ${RANGES.find((r) => r.id === range)?.label.toLowerCase()}`;
 
   return (
     <div>
       <PageHeader
         eyebrow="Sessions"
-        title="Live sessions"
+        title={isOperator ? "My runs" : "Live sessions"}
         actions={
+          isOperator ? undefined : (
           <>
             <Link href="/analytics" className="btn-ghost">Analytics</Link>
             <Link href="/workflows" className="btn-ghost">Workflows</Link>
           </>
+          )
         }
       />
       <div className="p-8 max-w-[1700px]">
@@ -244,6 +269,32 @@ function Sessions() {
               </button>
             ))}
             <span className="ml-auto text-xs text-text-dim tabular-nums">{data ? `${total.toLocaleString("en-IN")} runs` : ""}</span>
+            {!isOperator && (
+              <select
+                data-testid="filter-assigned"
+                aria-label="Show runs by operator"
+                className="input !py-1 !text-xs !w-auto"
+                value={assigned}
+                onChange={(e) => setParams({ assigned: e.target.value || undefined })}
+              >
+                <option value="">All operators</option>
+                <option value="unassigned">Not assigned</option>
+                {operators.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            )}
+            {isSuperAdmin && operators.length > 0 && items.length > 0 && (
+              <select
+                data-testid="assign-page"
+                aria-label="Give all runs on this page to an operator"
+                className="input !py-1 !text-xs !w-auto"
+                value=""
+                disabled={bulkBusy}
+                onChange={(e) => e.target.value && assignPage(e.target.value)}
+              >
+                <option value="">Assign this page to…</option>
+                {operators.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            )}
           </div>
         </div>
 
@@ -251,8 +302,8 @@ function Sessions() {
         {!data && !error && <Skeleton view={view} count={pageSize} />}
         {data && items.length === 0 && (
           <div className="border border-dashed border-ink-line rounded-xl p-12 text-center text-text-muted text-sm">
-            {total === 0 && !qParam && range === "all" && filter === "all" ? (
-              "No runs yet — start one from a workflow and it will show up here."
+            {total === 0 && !qParam && range === "all" && filter === "all" && !assigned ? (
+              isOperator ? "No runs have been given to you yet." : "No runs yet — start one from a workflow and it will show up here."
             ) : (
               <>
                 Nothing matches{qParam ? ` “${qParam}”` : " these filters"}.{" "}
@@ -293,6 +344,7 @@ interface RowProps {
   readOnly: boolean;
   retry: (r: RunListItem) => void;
   copy: (key: string, text: string) => void;
+  operators: Operator[];
 }
 
 function Tile({ label, value, tone, pulse, onClick, active, hint }: { label: string; value: number; tone: "warn" | "live" | "ok" | "bad" | "idle"; pulse?: boolean; onClick: () => void; active: boolean; hint?: string }) {
@@ -413,13 +465,16 @@ const iconBtn = "relative z-10 w-8 h-8 rounded-md border border-ink-line text-te
 
 function Actions({ run, copied, retrying, readOnly, retry, copy }: RowProps) {
   const url = windowUrl(run);
+  const { isOperator } = useAuth();
   const failed = run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED;
+  const blocked = failed && isOperator ? operatorRetryBlock(run) : null;
   return (
     <div className="flex items-center gap-1.5">
       <Link href={`/runs/${run._id}`} className="relative z-10 rounded-md bg-signal/15 text-signal border border-signal/30 px-3 py-1.5 text-xs font-semibold hover:bg-signal hover:text-ink transition-colors">
         Operator view
       </Link>
-      {failed && (
+      {blocked && <span data-testid="retry-blocked" className="text-xs text-text-muted">{blocked}</span>}
+      {failed && !blocked && (
         <button
           type="button"
           data-testid="retry-run"
@@ -475,6 +530,7 @@ function SessionCard(props: RowProps) {
       <Customer run={run} />
       <Chips run={run} />
       <Awaiting run={run} />
+      <AssignSelect runId={run._id} assignedTo={run.assignedTo} operators={props.operators} />
       <div className="flex items-center gap-2 text-[11px] font-mono text-text-dim mt-auto pt-1">
         <span title={when(run.startedAt ?? run.createdAt)}>{ago(run.startedAt ?? run.createdAt)}</span>
         {duration && <span>· took {duration}</span>}
@@ -506,6 +562,7 @@ function SessionRow(props: RowProps) {
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-text-dim">
           <RunId {...props} />
           <Customer run={run} />
+          <AssignSelect runId={run._id} assignedTo={run.assignedTo} operators={props.operators} />
           <span>{when(run.startedAt ?? run.createdAt)}</span>
           {duration && <span>{duration}</span>}
           {run.awaiting === InterventionType.INPUT_REQUIRED && <span data-testid="awaiting-input" className="text-warn">● waiting for a code from the user</span>}

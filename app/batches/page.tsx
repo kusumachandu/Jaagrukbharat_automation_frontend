@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { useAuth } from "@/lib/auth-context";
 import { PageHeader } from "@/components/PageHeader";
 import { FileDropzone } from "@/components/FileDropzone";
 import { API_BASE, ApiError, READ_ONLY_MESSAGE, api, downloadFile, getToken, isReadOnly } from "@/lib/api";
@@ -12,6 +13,7 @@ const FINISHED = new Set(["success", "failed", "cancelled", "skipped"]);
 
 export default function BatchesPage() {
   const { user, loading } = useRequireAuth();
+  const { isSuperAdmin } = useAuth();
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [workflowId, setWorkflowId] = useState("");
   const [refColumn, setRefColumn] = useState("Service Request ID");
@@ -189,6 +191,7 @@ export default function BatchesPage() {
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {isSuperAdmin && (
                 <button
                   onClick={() => downloadFile(`/batches/${batch._id}/broadcast.xlsx`, "broadcast.xlsx")}
                   title="Customers with unpaid challans — upload to Gallabox's broadcast screen"
@@ -196,6 +199,7 @@ export default function BatchesPage() {
                 >
                   Broadcast list (.xlsx)
                 </button>
+                )}
                 <button
                   onClick={() => downloadFile(`/batches/${batch._id}/results.xlsx`, "results.xlsx")}
                   className="btn-ghost"

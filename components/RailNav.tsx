@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 
 export function RailNav() {
   const pathname = usePathname();
-  const { user, logout, isSuperAdmin, readOnly } = useAuth();
+  const { user, logout, isSuperAdmin, isOperator, readOnly } = useAuth();
   const [waiting, setWaiting] = useState(0);
 
   // Super Admins see how many people are waiting for approval.
@@ -38,7 +38,7 @@ export function RailNav() {
   return (
     <nav className="w-16 shrink-0 h-screen overflow-y-auto border-r border-ink-line bg-ink-panel flex flex-col items-center py-4 gap-6">
       <Link
-        href="/workflows"
+        href={isOperator ? "/sessions" : "/workflows"}
         className="w-8 h-8 rounded-md bg-signal/15 border border-signal/40 flex items-center justify-center"
         title="AutoFlow"
       >
@@ -46,6 +46,7 @@ export function RailNav() {
       </Link>
 
       <div className="flex flex-col gap-1 mt-2">
+        {!isOperator && (
         <NavItem href="/workflows" label="Workflows" active={!!isWorkflows}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
             <circle cx="5" cy="6" r="2.2" stroke="currentColor" strokeWidth="1.6" />
@@ -54,6 +55,7 @@ export function RailNav() {
             <path d="M7 7 L17 11.2M7 17 L17 12.8" stroke="currentColor" strokeWidth="1.6" />
           </svg>
         </NavItem>
+        )}
         <NavItem href="/sessions" label="Sessions" active={!!isSessions}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
             <rect x="3" y="4" width="18" height="13" rx="2" stroke="currentColor" strokeWidth="1.6" />
@@ -61,6 +63,8 @@ export function RailNav() {
             <circle cx="12" cy="10.5" r="1.6" fill="currentColor" />
           </svg>
         </NavItem>
+        {!isOperator && (
+        <>
         <NavItem href="/analytics" label="Analytics" active={!!pathname?.startsWith('/analytics')}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
             <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -72,6 +76,8 @@ export function RailNav() {
             <path d="M4 9h16M4 15h16M10 3v18" stroke="currentColor" strokeWidth="1.6" />
           </svg>
         </NavItem>
+        </>
+        )}
         {isSuperAdmin && (
           <NavItem href="/team" label="Team" active={!!pathname?.startsWith('/team')} badge={waiting}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none">

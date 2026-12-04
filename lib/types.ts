@@ -222,6 +222,12 @@ export function emptyWorkflowInput(): WorkflowInput {
 
 export interface Run {
   _id: string;
+  // The Operator this run is given to.
+  assignedTo?: string;
+  /** Unset for a first attempt, then 1, 2, 3… for each retry of it. */
+  retryNumber?: number;
+  /** A newer attempt replaced this one. */
+  retried?: boolean;
   workflowId: string;
   workflowVersion: number;
   sessionId?: string;

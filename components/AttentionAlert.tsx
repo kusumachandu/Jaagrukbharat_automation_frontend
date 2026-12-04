@@ -37,6 +37,7 @@ export function AttentionAlert() {
 
   const hidden =
     !user ||
+    user.role === "observer" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname?.startsWith("/session/") ||

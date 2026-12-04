@@ -21,9 +21,9 @@ interface Person {
 }
 
 const ROLE_HELP: Record<Role, string> = {
-  super_admin: "Everything, including approving people.",
-  user: "Runs and resolves work. Customer details show only the last 4 digits.",
-  observer: "Sees everything, including full customer details. Cannot change anything.",
+  super_admin: "Everything, including approving people and giving runs to operators.",
+  operator: "Only the runs given to them: retry, cancel, take control, resolve. Customer details are masked.",
+  observer: "View only. Customer details are masked.",
 };
 
 const STATUS_STYLE: Record<AccountStatus, string> = {
@@ -33,7 +33,7 @@ const STATUS_STYLE: Record<AccountStatus, string> = {
   disabled: "text-text-muted",
 };
 
-const ROLES: Role[] = ["user", "observer", "super_admin"];
+const ROLES: Role[] = ["operator", "observer", "super_admin"];
 
 function when(iso?: string): string {
   if (!iso) return "—";
@@ -120,7 +120,8 @@ export default function TeamPage() {
           ) : (
             <ul className="flex flex-col gap-3">
               {pending.map((p) => {
-                const role = choice[p._id] ?? "user";
+                // A pending account carries the role the person asked for.
+                const role = choice[p._id] ?? p.role;
                 return (
                   <li
                     key={p._id}
@@ -128,7 +129,9 @@ export default function TeamPage() {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="text-text-primary text-sm font-medium truncate">{p.email}</div>
-                      <div className="text-text-dim text-xs font-mono mt-0.5">Asked {when(p.createdAt)}</div>
+                      <div className="text-text-dim text-xs font-mono mt-0.5">
+                        Asked for {ROLE_LABEL[p.role]} · {when(p.createdAt)}
+                      </div>
                     </div>
                     <div className="flex flex-col gap-1">
                       <select

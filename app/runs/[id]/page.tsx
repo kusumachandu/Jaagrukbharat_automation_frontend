@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRequireAuth } from "@/hooks/useRequireAuth";
 import { useAuth } from "@/lib/auth-context";
+import { operatorRetryBlock } from "@/lib/retry";
+import { AssignSelect, useOperators } from "@/components/Assignment";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ApplicationBadge } from "@/components/ApplicationBadge";
@@ -41,7 +43,8 @@ const NO_CONTROL: ControlState = { controlled: false, requested: false, viewport
 
 export default function RunDetailPage({ params }: { params: { id: string } }) {
   const { user, loading } = useRequireAuth();
-  const { readOnly } = useAuth(); // Observers can look at a run but not act on it
+  const { readOnly, isOperator, isSuperAdmin } = useAuth(); // Observers can look at a run but not act on it
+  const operators = useOperators();
   const [run, setRun] = useState<Run | null>(null);
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [logs, setLogs] = useState<ActionLog[]>([]);
@@ -75,7 +78,8 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
       if (!workflowLoaded.current) {
         workflowLoaded.current = true;
         api
-          .get<Workflow>(`/workflows/${r.workflowId}`)
+          // through the run, so Operators (who have no access to workflows) get its steps too
+          .get<Workflow>(`/runs/${params.id}/workflow`)
           .then(setWorkflow)
           .catch(() => {});
       }
@@ -329,6 +333,7 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
         }
         actions={
           <div className="flex items-center gap-2">
+            {run && <AssignSelect runId={run._id} assignedTo={run.assignedTo} operators={operators} />}
             {run?.sessionKey && (
               <button
                 type="button"
@@ -340,7 +345,7 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
                 {linkCopied ? "Link copied ✓" : "Copy user link"}
               </button>
             )}
-            {run && workflow && (
+            {run && workflow && !isOperator && (
               <Link
                 href={`/workflows/${workflow._id}/runs`}
                 className="btn-ghost"
@@ -348,8 +353,11 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
                 All runs
               </Link>
             )}
+            {run && isOperator && (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) && operatorRetryBlock(run) && (
+              <span data-testid="retry-blocked" className="text-xs text-text-muted">{operatorRetryBlock(run)}</span>
+            )}
             {run &&
-              (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) && (
+              (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) && !(isOperator && operatorRetryBlock(run)) && (
                 <button
                   onClick={retry}
                   disabled={retrying || readOnly}
@@ -360,7 +368,7 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
                 </button>
               )}
             {run &&
-              (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) && (
+              (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) && !(isOperator && operatorRetryBlock(run)) && (
                 <button
                   onClick={openEdit}
                   disabled={retrying || readOnly}
@@ -501,7 +509,8 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
 
           {run &&
             (run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED) &&
-            run.usedSavedSignIn && (
+            run.usedSavedSignIn &&
+            isSuperAdmin && (
             <div
               data-testid="saved-sign-in-hint"
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warn/40 bg-warn/10 px-3 py-2.5"
