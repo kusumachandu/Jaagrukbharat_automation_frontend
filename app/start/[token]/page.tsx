@@ -4,10 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fieldErrorsOf, publicStart, PublicReviewForm, PublicStartView } from "@/lib/public-api";
 import { ApiError } from "@/lib/api";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, SUPPORT_PHONE } from "@/lib/brand";
+import { DriverStart } from "@/components/driver/DriverStart";
 import { ReviewForm } from "@/components/start/ReviewForm";
-
-const SUPPORT_PHONE = process.env.NEXT_PUBLIC_SUPPORT_PHONE || "07965802414";
 
 // The page behind the WhatsApp "Start Application" button. The customer paid; nothing runs until they tap Start
 // here, because the official website will ask them for a CAPTCHA and an OTP and they have to be present.
@@ -37,7 +36,7 @@ export default function StartPage({ params }: { params: { token: string } }) {
     load();
   }, [load]);
 
-  const needsForm = view?.review && view.status === "ready";
+  const needsForm = view?.review && !view.campaign && view.status === "ready";
   useEffect(() => {
     if (!needsForm || form) return;
     let cancelled = false;
@@ -118,6 +117,8 @@ export default function StartPage({ params }: { params: { token: string } }) {
       </Shell>
     );
   }
+
+  if (view.campaign) return <DriverStart token={token} view={view} reload={load} openSession={openSession} />;
 
   const name = view.customerName ? `, ${view.customerName}` : "";
   const service = view.serviceName || "your application";

@@ -411,6 +411,8 @@ export interface PublicPhase {
 
 export interface PublicSessionView {
   runId: string;
+  // A partner's lead ("eicher"): shown with the driver screens.
+  campaign?: string;
   workflowName: string;
   status: RunStatus;
   summary: RunSummary;

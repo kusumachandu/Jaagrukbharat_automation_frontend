@@ -8,6 +8,7 @@ import { PromptCard } from "@/components/session/PromptCard";
 import { formatBytes, formatDuration } from "@/components/SummaryParts";
 import { BRAND_NAME, PRIVACY_URL } from "@/lib/brand";
 import { ResultTables } from "@/components/ResultTables";
+import { DriverSession } from "@/components/driver/DriverSession";
 
 const ACTIVE = new Set<RunStatus>([RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.PAUSED]);
 
@@ -67,6 +68,7 @@ export default function SessionWindow({
   // and the phone screen kept awake. All best-effort — each is a browser nicety, none is required.
   const inProgress = !!view && ACTIVE.has(view.status);
   const needsYou = inProgress && !!view?.awaiting?.canAnswer;
+  const campaign = view?.campaign;
 
   useEffect(() => {
     if (!inProgress) return;
@@ -105,7 +107,7 @@ export default function SessionWindow({
     let on = false;
     const flash = setInterval(() => {
       on = !on;
-      document.title = on ? "🔔 Enter your code now" : original;
+      document.title = on ? (campaign ? "🔔 OTP लिखें" : "🔔 Enter your code now") : original;
     }, 1000);
     try {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -124,7 +126,7 @@ export default function SessionWindow({
       clearInterval(flash);
       document.title = original;
     };
-  }, [needsYou]);
+  }, [needsYou, campaign]);
 
   if (problem === "invalid") return <InvalidLink />;
   if (!view) {
@@ -136,6 +138,8 @@ export default function SessionWindow({
       </Shell>
     );
   }
+
+  if (view.campaign) return <DriverSession runId={runId} sessionKey={key} view={view} />;
 
   const { summary, awaiting, codes, typicalDurationMs: typical } = view;
   const finished = !ACTIVE.has(view.status);

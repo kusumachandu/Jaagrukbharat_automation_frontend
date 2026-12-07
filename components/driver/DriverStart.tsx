@@ -1,0 +1,237 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "@/lib/api";
+import { fieldErrorsOf, publicStart, PublicReviewForm, PublicStartView } from "@/lib/public-api";
+import { plainReason } from "@/lib/driverText";
+import { DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
+
+const WAIT_RETRY_MS = 15_000;
+const KEYS = ["aadhaarNumber", "mobile"] as const;
+type Key = (typeof KEYS)[number];
+
+const isWaiting = (e: unknown) => e instanceof ApiError && !!(e.body as { waiting?: boolean } | undefined)?.waiting;
+
+/** The Start page a driver gets from a partner campaign: check two numbers, agree, press one button. */
+export function DriverStart({
+  token,
+  view,
+  reload,
+  openSession,
+}: {
+  token: string;
+  view: PublicStartView;
+  reload: () => Promise<void>;
+  openSession: (runId: string, sessionKey: string) => void;
+}) {
+  const { lang, t, toggle } = useDriverLang();
+  const [form, setForm] = useState<PublicReviewForm | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [values, setValues] = useState<Record<Key, string>>({ aadhaarNumber: "", mobile: "" });
+  const [agreed, setAgreed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [problem, setProblem] = useState<"needConsent" | "startError" | "tooMany" | null>(null);
+  const [bad, setBad] = useState<Partial<Record<Key, boolean>>>({});
+  const starting = useRef(false);
+
+  const ready = view.status === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    publicStart
+      .form(token)
+      .then((f) => {
+        if (cancelled) return;
+        setForm(f);
+        // Something was refused or is missing: show the boxes straight away.
+        if (f.fixes || f.fields.some((x) => !x.prefilled)) setEditing(true);
+      })
+      .catch(() => !cancelled && setProblem("startError"));
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, token]);
+
+  const start = useCallback(async () => {
+    if (starting.current) return;
+    starting.current = true;
+    setBusy(true);
+    setProblem(null);
+    setBad({});
+    const inputs = Object.fromEntries(KEYS.filter((k) => values[k]).map((k) => [k, values[k]]));
+    try {
+      let answer = await publicStart.start(token, inputs, true);
+      // Another tap claimed it a moment ago: wait for the run to appear.
+      for (let i = 0; i < 10 && !(answer.runId && answer.sessionKey); i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const v = await publicStart.view(token);
+        if (v.runId && v.sessionKey) answer = { runId: v.runId, sessionKey: v.sessionKey };
+      }
+      if (answer.runId && answer.sessionKey) openSession(answer.runId, answer.sessionKey);
+      else setProblem("startError");
+    } catch (e) {
+      if (isWaiting(e)) {
+        setWaiting(true);
+        return;
+      }
+      setWaiting(false);
+      const fields = fieldErrorsOf(e);
+      if (fields) {
+        setEditing(true);
+        setBad(Object.fromEntries(KEYS.filter((k) => fields[k]).map((k) => [k, true])));
+      } else if (e instanceof ApiError && (e.status === 409 || e.status === 410)) await reload();
+      else setProblem(e instanceof ApiError && e.status === 429 ? "tooMany" : "startError");
+    } finally {
+      starting.current = false;
+      setBusy(false);
+    }
+  }, [token, values, openSession, reload]);
+
+  // No free place yet: ask again by itself while the page is open.
+  useEffect(() => {
+    if (!waiting || busy) return;
+    const timer = setTimeout(() => void start(), WAIT_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, busy, start]);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!agreed) return setProblem("needConsent");
+    void start();
+  }
+
+  const shell = (children: React.ReactNode) => (
+    <DriverShell lang={lang} t={t} toggle={toggle}>
+      {children}
+    </DriverShell>
+  );
+
+  const open = view.runId && view.sessionKey ? () => openSession(view.runId as string, view.sessionKey as string) : null;
+  if (view.status === "running" || view.status === "completed") {
+    const done = view.status === "completed";
+    return shell(
+      <DriverMessage icon={done ? "✅" : "⏳"} title={done ? t.doneTitle : t.inProgressTitle}>
+        {open && (
+          <button type="button" data-testid="open-session" className="btn" onClick={open}>
+            {done ? t.openCard : t.open}
+          </button>
+        )}
+      </DriverMessage>,
+    );
+  }
+  if (view.status === "failed") return shell(<DriverMessage icon="📞" title={t.failedTitle} body={t.weWillCall} />);
+  if (view.status === "expired") return shell(<DriverMessage icon="⌛" title={t.expiredTitle} body={t.expiredBody} />);
+
+  if (waiting) {
+    return shell(
+      <div data-testid="waiting">
+        <DriverMessage icon="⏳" title={t.waitTitle} body={t.waitBody}>
+          <div className="drv-spin" aria-hidden />
+        </DriverMessage>
+      </div>,
+    );
+  }
+
+  const name = view.customerName ? ` ${view.customerName}` : "";
+  return shell(
+    <form onSubmit={submit} data-testid="driver-start" noValidate>
+      <h1 className="drv-title">
+        {t.hello}
+        {name} 🙏
+      </h1>
+      <p className="drv-lead">
+        <b>{t.cardTitle}</b>
+        <br />
+        {t.cardSub}
+      </p>
+
+      {view.lastFailure && (
+        <div data-testid="last-failure" className="note hold">
+          <b>{t.lastTry}</b>
+          <div>{plainReason(t, view.lastFailure)}</div>
+        </div>
+      )}
+
+      <div className="note care">
+        <div>📱 {t.keepPhone}</div>
+      </div>
+
+      {!form ? (
+        <p className="center">{t.loading}</p>
+      ) : (
+        <div className="card">
+          <div className="drv-head">
+            <h2>{t.yourDetails}</h2>
+            {!editing && (
+              <button type="button" data-testid="change-details" className="drv-link" onClick={() => setEditing(true)}>
+                {t.change}
+              </button>
+            )}
+          </div>
+          {KEYS.map((key) => {
+            const field = form.fields.find((f) => f.key === key);
+            if (!field) return null;
+            const isAadhaar = key === "aadhaarNumber";
+            const mustType = !field.prefilled;
+            return (
+              <div className="drv-field" key={key}>
+                <label htmlFor={`drv-${key}`}>{isAadhaar ? t.aadhaar : t.mobile}</label>
+                {editing ? (
+                  <>
+                    <input
+                      id={`drv-${key}`}
+                      data-testid={`input-${key}`}
+                      className={`drv-input${bad[key] || form.fixes?.[key] ? " bad" : ""}`}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={isAadhaar ? 12 : 10}
+                      placeholder={field.hint ?? ""}
+                      value={values[key]}
+                      onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
+                    />
+                    <small>
+                      {isAadhaar ? t.aadhaarHelp : t.mobileHelp}
+                      {!mustType && ` · ${t.keepOld}`}
+                    </small>
+                  </>
+                ) : (
+                  <div className="drv-value" data-testid={`value-${key}`}>
+                    {field.hint}
+                  </div>
+                )}
+                {bad[key] && (
+                  <p role="alert" className="err">
+                    {isAadhaar ? t.badAadhaar : t.badMobile}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <label className="drv-consent">
+        <input
+          type="checkbox"
+          data-testid="consent"
+          checked={agreed}
+          onChange={(e) => {
+            setAgreed(e.target.checked);
+            setProblem(null);
+          }}
+        />
+        <span>{t.consent}</span>
+      </label>
+
+      {problem && (
+        <p role="alert" data-testid="start-error" className="err">
+          {t[problem]}
+        </p>
+      )}
+      <button type="submit" data-testid="start-button" className="btn" disabled={busy || !form}>
+        {busy ? t.starting : t.start}
+      </button>
+    </form>,
+  );
+}

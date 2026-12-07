@@ -78,6 +78,13 @@ export function RailNav() {
         </NavItem>
         </>
         )}
+        {(isSuperAdmin || isOperator) && (
+          <NavItem href="/campaigns" label="Eicher campaign" active={!!pathname?.startsWith('/campaigns')}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M4 10v4h3l8 4V6l-8 4H4zM18 9a4 4 0 010 6" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+            </svg>
+          </NavItem>
+        )}
         {isSuperAdmin && (
           <NavItem href="/team" label="Team" active={!!pathname?.startsWith('/team')} badge={waiting}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none">

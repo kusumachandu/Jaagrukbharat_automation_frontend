@@ -209,3 +209,41 @@
 .jbs .nic-summary .nic-lead { display: block; font-weight: 500; opacity: .75; }
 .jbs .nic-points { margin: 4px 0 0; padding-left: 20px; }
 .jbs .nic-points li { margin: 3px 0; }
+
+/* Driver screens (partner campaigns): bigger type and targets, one thing at a time. */
+.jbs.drv { font-size: 17px; }
+.jbs .drv-lang { display: flex; justify-content: flex-end; }
+.jbs .drv-lang button { background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 8px 16px; font: 600 15px inherit; color: var(--brand); cursor: pointer; }
+.jbs .drv-brands { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 10px 0 16px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 10px; }
+.jbs .drv-brands img.eicher { width: min(42%, 170px); height: auto; }
+.jbs .drv-sep { width: 1px; align-self: stretch; background: var(--line); }
+.jbs .drv-jb { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--brand); font-size: 15px; line-height: 1.2; }
+.jbs .drv-jb img { width: 36px; height: 36px; border-radius: 50%; }
+.jbs .drv-title { margin: 0 0 6px; }
+.jbs .drv-lead { margin: 0 0 14px; }
+.jbs.drv .note.care, .jbs.drv .note.hold { font-size: 16px; }
+.jbs .drv-head { display: flex; justify-content: space-between; align-items: center; }
+.jbs .drv-head h2 { margin: 0; font-size: 18px; }
+.jbs .drv-link { background: none; border: 0; color: var(--brand); font: 600 16px inherit; text-decoration: underline; cursor: pointer; padding: 8px; }
+.jbs .drv-field { margin-top: 12px; }
+.jbs .drv-field label { display: block; font-weight: 600; margin-bottom: 4px; }
+.jbs .drv-field small { display: block; color: var(--mut); font-size: 13px; margin-top: 4px; }
+.jbs .drv-value { font-size: 22px; font-weight: 700; letter-spacing: .08em; }
+.jbs .drv-input { width: 100%; height: 56px; padding: 0 14px; font-size: 22px; letter-spacing: .08em; border: 1.5px solid var(--line); border-radius: 10px; background: var(--in); color: var(--tx); }
+.jbs .drv-input.bad { border-color: var(--bad); }
+.jbs .drv-consent { display: flex; gap: 12px; align-items: flex-start; margin-top: 8px; font-size: 15px; cursor: pointer; }
+.jbs .drv-consent input { flex: none; width: 28px; height: 28px; accent-color: var(--brand); }
+.jbs.drv .btn { font-size: 20px; padding: 18px; display: block; text-align: center; text-decoration: none; }
+.jbs.drv .err { font-size: 16px; }
+.jbs .drv-msg { text-align: center; padding: 24px 16px; }
+.jbs .drv-msg h1 { margin: 8px 0; }
+.jbs .drv-icon { font-size: 48px; line-height: 1.2; text-align: center; }
+.jbs .drv-spin { width: 36px; height: 36px; margin: 16px auto 0; border: 4px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: drv-turn 1s linear infinite; }
+@keyframes drv-turn { to { transform: rotate(360deg); } }
+.jbs .drv-ask { text-align: center; }
+.jbs.drv .ask h2 { font-size: 22px; }
+.jbs.drv .ask .hint { font-size: 16px; margin-top: 6px; }
+.jbs .drv-captcha img { min-width: 70%; }
+.jbs.drv .reload { font-size: 15px; padding: 8px; }
+.jbs .drv-call { display: block; text-align: center; margin-top: 18px; padding: 14px; border: 1.5px solid var(--brand); border-radius: 12px; color: var(--brand); text-decoration: none; font-weight: 600; background: var(--card); }
+.jbs .drv-call b { display: block; font-size: 20px; }

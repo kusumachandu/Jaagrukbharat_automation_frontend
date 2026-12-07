@@ -1,0 +1,340 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRequireAuth } from "@/hooks/useRequireAuth";
+import { useAuth } from "@/lib/auth-context";
+import { PageHeader } from "@/components/PageHeader";
+import { FileDropzone } from "@/components/FileDropzone";
+import { API_BASE, ApiError, api, downloadFile, getToken } from "@/lib/api";
+
+// Partner campaigns: leads from a sheet who each get a WhatsApp link and make their own card. Not "Run from a sheet",
+// which runs every row straight away.
+const CAMPAIGN = "eicher";
+const CALL_RESULTS = ["No answer", "Will do it", "Needs help", "Wrong number", "Not interested", "Done"];
+
+interface Status {
+  intakeSecretSet: boolean;
+  whatsappConfigured: boolean;
+  templateSet: boolean;
+  linkBaseSet: boolean;
+  wavesOn: boolean;
+  inSendingHours: boolean;
+  hours: string;
+  waveSize: number;
+  waveMinutes: number;
+  maxRuns: number;
+  workerConcurrency: number;
+  activeRuns: number;
+}
+
+interface Lead {
+  id: string;
+  runId: string;
+  name: string;
+  mobile: string;
+  area: string;
+  status: string;
+  call: string;
+  callResult: string;
+  callNote: string;
+  failureReason: string;
+  tries: number;
+}
+
+interface Upload {
+  dryRun: boolean;
+  added: number;
+  rows: Array<{ row: number; status: "added" | "ready" | "duplicate" | "invalid" | "not_driver"; reason?: string }>;
+}
+
+const UPLOAD_LABEL = { added: "added", ready: "ready to import", duplicate: "already imported", invalid: "need fixing", not_driver: "not a driver" };
+
+export default function CampaignsPage() {
+  const { user, loading } = useRequireAuth();
+  const { isSuperAdmin, readOnly } = useAuth();
+  const [status, setStatus] = useState<Status | null>(null);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [filter, setFilter] = useState("All");
+  const [file, setFile] = useState<File | null>(null);
+  const [upload, setUpload] = useState<Upload | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const allowed = !!user && !readOnly;
+
+  const load = useCallback(async () => {
+    try {
+      const [s, r] = await Promise.all([
+        api.get<Status>(`/campaigns/${CAMPAIGN}/status`),
+        api.get<{ rows: Lead[] }>(`/campaigns/${CAMPAIGN}/report`),
+      ]);
+      setStatus(s);
+      setLeads(r.rows);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not load the campaign");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!allowed) return;
+    void load();
+    const t = setInterval(() => void load(), 15_000);
+    return () => clearInterval(t);
+  }, [allowed, load]);
+
+  async function send(dryRun: boolean) {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // multipart, so the JSON-only api helper can't be used
+      const form = new FormData();
+      form.append("file", file);
+      form.append("dryRun", String(dryRun));
+      const token = getToken();
+      const res = await fetch(`${API_BASE}/campaigns/${CAMPAIGN}/upload`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error((Array.isArray(body.message) ? body.message.join(", ") : body.message) || res.statusText);
+      }
+      setUpload({ dryRun, ...(await res.json()) });
+      if (!dryRun) {
+        setFile(null);
+        void load();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not upload the sheet");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveCall(lead: Lead, result: string, note: string) {
+    setError(null);
+    try {
+      await api.patch(`/campaigns/${CAMPAIGN}/leads/${lead.id}/call`, { result, note });
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not save the call result");
+    }
+  }
+
+  async function resend(lead: Lead) {
+    if (!window.confirm(`Send the WhatsApp link to ${lead.name} again?`)) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.post<{ sent: boolean; startUrl: string }>(`/campaigns/${CAMPAIGN}/leads/${lead.id}/resend`);
+      if (res.sent) setNotice(`Link sent to ${lead.name}.`);
+      else setError(`WhatsApp did not accept the message for ${lead.name}. Check the settings above.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not send the link");
+    }
+  }
+
+  if (loading || !user) return null;
+
+  if (readOnly) {
+    return (
+      <div>
+        <PageHeader eyebrow="Campaigns" title="Eicher drivers" />
+        <p className="p-8 text-sm text-text-muted">This page shows drivers&apos; phone numbers, so it is for Super Admins and Operators only.</p>
+      </div>
+    );
+  }
+
+  const counts = new Map<string, number>();
+  for (const l of leads) counts.set(l.status, (counts.get(l.status) ?? 0) + 1);
+  const toCall = leads.filter((l) => l.call).length;
+  const filters = ["All", "To call", ...counts.keys()];
+  const shown = leads.filter((l) => (filter === "All" ? true : filter === "To call" ? !!l.call : l.status === filter));
+
+  const warnings: string[] = [];
+  if (status) {
+    if (!status.intakeSecretSet) warnings.push("CAMPAIGN_INTAKE_SECRET is not set: the sheet cannot be imported.");
+    if (!status.whatsappConfigured) warnings.push("WhatsApp (Gallabox) is not set up: no link can be sent.");
+    if (!status.templateSet) warnings.push("EICHER_LINK_TEMPLATE is not set: no link can be sent.");
+    if (!status.linkBaseSet) warnings.push("START_LINK_BASE is not set: the links will not open.");
+    if (!status.wavesOn) warnings.push("Sending is off (EICHER_WAVES). Imported drivers wait until it is turned on.");
+    else if (!status.inSendingHours) warnings.push(`Outside sending hours (${status.hours}, India time). Sending resumes then.`);
+    if (status.workerConcurrency < status.maxRuns)
+      warnings.push(
+        `The server runs ${status.workerConcurrency} automation(s) at once (WORKFLOW_CONCURRENCY) but this campaign allows ${status.maxRuns}: drivers would wait in the queue.`,
+      );
+  }
+
+  return (
+    <div>
+      <PageHeader
+        eyebrow="Campaigns"
+        title="Eicher drivers"
+        actions={
+          <button className="btn-ghost" onClick={() => downloadFile(`/campaigns/${CAMPAIGN}/report?format=csv`, `${CAMPAIGN}-report.csv`).catch((e) => setError(e.message))}>
+            Download report (.csv)
+          </button>
+        }
+      />
+      <div className="p-8 max-w-6xl">
+        {status && (
+          <section className="mb-5 text-sm text-text-muted" data-testid="campaign-status">
+            <p>
+              Links go out {status.waveSize} at a time, every {status.waveMinutes} minutes, {status.hours} India time. Running now:{" "}
+              <span className="text-text-primary">{status.activeRuns}</span> of {status.maxRuns}.
+            </p>
+            {warnings.map((w) => (
+              <p key={w} className="text-warn mt-1">
+                ⚠ {w}
+              </p>
+            ))}
+          </section>
+        )}
+
+        {isSuperAdmin && (
+          <section className="mb-8">
+            <FileDropzone
+              file={file}
+              onFile={(f) => {
+                setFile(f);
+                setUpload(null);
+              }}
+              accept=".xlsx,.csv"
+              maxBytes={2 * 1024 * 1024}
+              hint="Columns: Name, Area, Aadhaar, Mobile, Driver · only rows with Driver = TRUE are imported · up to 500 rows"
+              testId="campaign-file"
+            />
+            <div className="flex justify-end gap-2 mt-3">
+              <button className="btn-ghost" disabled={!file || busy} onClick={() => send(true)} data-testid="campaign-check">
+                Check sheet
+              </button>
+              <button
+                className="bg-signal text-ink font-semibold rounded-md px-5 py-2 text-sm disabled:opacity-40"
+                // Checked first, so mistakes in the sheet are seen before anyone is imported.
+                disabled={!file || busy || !upload?.dryRun || !upload.rows.some((r) => r.status === "ready")}
+                onClick={() => send(false)}
+                data-testid="campaign-import"
+              >
+                {busy ? "Working…" : "Import drivers"}
+              </button>
+            </div>
+            {upload && (
+              <div className="mt-3 text-sm" data-testid="campaign-upload">
+                <p>
+                  {upload.dryRun ? "Checked, nothing saved yet: " : "Imported: "}
+                  {(Object.keys(UPLOAD_LABEL) as Array<keyof typeof UPLOAD_LABEL>)
+                    .map((k) => [k, upload.rows.filter((r) => r.status === k).length] as const)
+                    .filter(([, n]) => n)
+                    .map(([k, n]) => `${n} ${UPLOAD_LABEL[k]}`)
+                    .join(", ")}
+                </p>
+                <ul className="mt-1 max-h-40 overflow-auto font-mono text-xs text-danger">
+                  {upload.rows
+                    .filter((r) => r.status === "invalid")
+                    .map((r) => (
+                      <li key={r.row}>
+                        Row {r.row}: {r.reason}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+
+        {error && (
+          <p role="alert" className="text-danger text-sm mb-3">
+            {error}
+          </p>
+        )}
+        {notice && <p className="text-ok text-sm mb-3">{notice}</p>}
+
+        <div className="flex flex-wrap gap-2 mb-3">
+          {filters.map((f) => (
+            <button key={f} onClick={() => setFilter(f)} className={`btn-ghost ${filter === f ? "!text-signal !border-signal/50" : ""}`}>
+              {f} ({f === "All" ? leads.length : f === "To call" ? toCall : counts.get(f)})
+            </button>
+          ))}
+        </div>
+        <div className="border border-ink-line rounded-md overflow-auto">
+          <table className="w-full text-xs font-mono" data-testid="campaign-leads">
+            <thead className="bg-ink-panel text-text-muted text-left">
+              <tr>
+                {["Driver", "Mobile", "Status", "Call", "Call result", "Note", ""].map((h, i) => (
+                  <th key={i} className="px-3 py-2">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((l) => (
+                <tr key={l.id} className="border-t border-ink-line align-top">
+                  <td className="px-3 py-2">
+                    {l.name}
+                    <div className="text-text-dim">{l.area}</div>
+                  </td>
+                  <td className="px-3 py-2">
+                    <a href={`tel:+91${l.mobile}`} className="hover:text-signal">
+                      {l.mobile}
+                    </a>
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className={l.status === "Success" ? "text-ok" : l.status.startsWith("Failed") ? "text-danger" : ""}>{l.status}</span>
+                    {l.tries > 0 && <span className="text-text-dim"> · {l.tries} tries</span>}
+                    {l.failureReason && <div className="text-text-dim max-w-xs">{l.failureReason}</div>}
+                  </td>
+                  <td className="px-3 py-2 text-warn">{l.call}</td>
+                  <td className="px-3 py-2">
+                    <select aria-label={`Call result for ${l.name}`} className="input !py-1 !text-xs" value={l.callResult} onChange={(e) => saveCall(l, e.target.value, l.callNote)}>
+                      <option value="">—</option>
+                      {CALL_RESULTS.map((r) => (
+                        <option key={r}>{r}</option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      // Remounted when the saved note changes, so the 15-second refresh never wipes what is being typed.
+                      key={l.callNote}
+                      aria-label={`Note for ${l.name}`}
+                      className="input !py-1 !text-xs w-40 disabled:opacity-40"
+                      defaultValue={l.callNote}
+                      maxLength={300}
+                      disabled={!l.callResult}
+                      onBlur={(e) => e.target.value !== l.callNote && saveCall(l, l.callResult, e.target.value)}
+                    />
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {l.runId && (
+                      <Link href={`/runs/${l.runId}`} className="hover:text-signal mr-3">
+                        Run
+                      </Link>
+                    )}
+                    {l.status !== "Success" && l.status !== "In progress" && (
+                      <button onClick={() => resend(l)} className="text-text-muted hover:text-signal">
+                        Resend link
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!shown.length && (
+                <tr>
+                  <td colSpan={7} className="px-3 py-6 text-center text-text-muted">
+                    {leads.length ? "Nobody in this list." : "No drivers imported yet."}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -58,6 +58,8 @@ export interface PublicStartView {
   mobileHint?: string;
   serviceName?: string;
   lastFailure?: string;
+  // A partner's lead ("eicher"): the driver screens with the partner's logo are shown.
+  campaign?: string;
   // The page shows a form to check and complete (publicStart.form) before anything starts.
   review?: boolean;
   // Present once a run exists, so the page can send the customer to their session window.
@@ -116,9 +118,9 @@ export const publicStart = {
   // Safe to call twice: the server hands back the same run. A 202 means another tap claimed it and it is still
   // starting, so the answer may not carry a run yet. For a reviewed service, `inputs` are the checked answers; a 422
   // answers with { fieldErrors } naming what is wrong (see fieldErrorsOf).
-  start: (token: string, inputs?: Record<string, string>) =>
+  start: (token: string, inputs?: Record<string, string>, consent?: boolean) =>
     startRequest<{ runId?: string; sessionKey?: string }>(`/${encodeURIComponent(token)}/start`, {
       method: "POST",
-      ...(inputs ? { body: JSON.stringify({ inputs }) } : {}),
+      ...(inputs ? { body: JSON.stringify({ inputs, ...(consent ? { consent } : {}) }) } : {}),
     }),
 };
