@@ -6,6 +6,73 @@ import { fieldErrorsOf, publicStart, PublicReviewForm, PublicStartView } from "@
 import { plainReason } from "@/lib/driverText";
 import { DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
 
+const MASKED = 8;
+const DOT = "•";
+
+/**
+ * The Aadhaar box: the first 8 digits are hidden as dots and the last 4 stay visible; the eye shows all 12 so the
+ * driver can check what they wrote. The real digits are kept apart from what the box displays.
+ */
+function AadhaarBox({
+  value,
+  onChange,
+  bad,
+  placeholder,
+  label,
+  show,
+  hide,
+}: {
+  value: string;
+  onChange: (digits: string) => void;
+  bad: boolean;
+  placeholder: string;
+  label: string;
+  show: string;
+  hide: string;
+}) {
+  const [revealed, setRevealed] = useState(false);
+  const shown = revealed ? value : DOT.repeat(Math.min(value.length, MASKED)) + value.slice(MASKED);
+
+  function typed(text: string) {
+    let next: string;
+    if (revealed || !text.includes(DOT)) next = text.replace(/\D/g, "");
+    // Dots in the box: typing goes on the end, deleting takes from the end.
+    else if (text.length <= shown.length) next = value.slice(0, text.length);
+    else next = value + text.slice(shown.length).replace(/\D/g, "");
+    onChange(next.slice(0, 12));
+  }
+
+  return (
+    <div className="drv-eye">
+      <input
+        id="drv-aadhaarNumber"
+        data-testid="input-aadhaarNumber"
+        className={`drv-input${bad ? " bad" : ""}`}
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder={placeholder}
+        value={shown}
+        onChange={(e) => typed(e.target.value)}
+        onFocus={(e) => {
+          const el = e.target;
+          setTimeout(() => el.setSelectionRange(el.value.length, el.value.length), 0);
+        }}
+      />
+      <button
+        type="button"
+        data-testid="toggle-aadhaar"
+        className="drv-eye-btn"
+        aria-label={label}
+        aria-pressed={revealed}
+        title={revealed ? hide : show}
+        onClick={() => setRevealed((r) => !r)}
+      >
+        {revealed ? "🙈" : "👁️"}
+      </button>
+    </div>
+  );
+}
+
 const WAIT_RETRY_MS = 15_000;
 const KEYS = ["aadhaarNumber", "mobile"] as const;
 type Key = (typeof KEYS)[number];
@@ -24,7 +91,7 @@ export function DriverStart({
   reload: () => Promise<void>;
   openSession: (runId: string, sessionKey: string) => void;
 }) {
-  const { lang, t, toggle } = useDriverLang();
+  const { t, plain } = useDriverLang();
   const [form, setForm] = useState<PublicReviewForm | null>(null);
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<Record<Key, string>>({ aadhaarNumber: "", mobile: "" });
@@ -97,12 +164,23 @@ export function DriverStart({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    // Check what was typed before anything is sent: a short number is pointed out on its own box.
+    const aadhaar = form?.fields.find((f) => f.key === "aadhaarNumber");
+    const wrong: Partial<Record<Key, boolean>> = {};
+    if ((values.aadhaarNumber || (aadhaar && !aadhaar.prefilled)) && values.aadhaarNumber.length !== 12) wrong.aadhaarNumber = true;
+    if (values.mobile && values.mobile.length !== 10) wrong.mobile = true;
+    if (Object.keys(wrong).length) {
+      setEditing(true);
+      setBad(wrong);
+      setTimeout(() => document.getElementById(wrong.aadhaarNumber ? "drv-aadhaarNumber" : "drv-mobile")?.focus(), 0);
+      return;
+    }
     if (!agreed) return setProblem("needConsent");
     void start();
   }
 
   const shell = (children: React.ReactNode) => (
-    <DriverShell lang={lang} t={t} toggle={toggle}>
+    <DriverShell t={t}>
       {children}
     </DriverShell>
   );
@@ -177,7 +255,29 @@ export function DriverStart({
             return (
               <div className="drv-field" key={key}>
                 <label htmlFor={`drv-${key}`}>{isAadhaar ? t.aadhaar : t.mobile}</label>
-                {editing ? (
+                {isAadhaar && !field.prefilled && (
+                  <p className="drv-ask-note" data-testid="aadhaar-missing">
+                    {t.aadhaarMissing}
+                  </p>
+                )}
+                {editing && isAadhaar ? (
+                  <>
+                    <AadhaarBox
+                      value={values.aadhaarNumber}
+                      onChange={(digits) => setValues((v) => ({ ...v, aadhaarNumber: digits }))}
+                      bad={!!(bad.aadhaarNumber || form.fixes?.aadhaarNumber)}
+                      placeholder={field.hint ?? ""}
+                      label={plain.showNumber}
+                      show={plain.showNumber}
+                      hide={plain.hideNumber}
+                    />
+                    <small>
+                      {t.aadhaarHelp}
+                      {!mustType && <> · {t.keepOld}</>}
+                    </small>
+                    <small>{t.checkAadhaar}</small>
+                  </>
+                ) : editing ? (
                   <>
                     <input
                       id={`drv-${key}`}
@@ -191,8 +291,8 @@ export function DriverStart({
                       onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
                     />
                     <small>
-                      {isAadhaar ? t.aadhaarHelp : t.mobileHelp}
-                      {!mustType && ` · ${t.keepOld}`}
+                      {t.mobileHelp}
+                      {!mustType && <> · {t.keepOld}</>}
                     </small>
                   </>
                 ) : (

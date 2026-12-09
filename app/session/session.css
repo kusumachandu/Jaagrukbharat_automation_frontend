@@ -247,3 +247,11 @@
 .jbs.drv .reload { font-size: 15px; padding: 8px; }
 .jbs .drv-call { display: block; text-align: center; margin-top: 18px; padding: 14px; border: 1.5px solid var(--brand); border-radius: 12px; color: var(--brand); text-decoration: none; font-weight: 600; background: var(--card); }
 .jbs .drv-call b { display: block; font-size: 20px; }
+.jbs .drv-hi { display: block; }
+.jbs .drv-en { display: block; font-size: .82em; font-weight: 400; color: var(--mut); margin-top: 2px; }
+.jbs .btn .drv-en, .jbs .drv-call .drv-en { color: inherit; opacity: .85; }
+.jbs .drv-link .drv-en { color: inherit; }
+.jbs .drv-eye { position: relative; }
+.jbs .drv-eye .drv-input { padding-right: 60px; }
+.jbs .drv-eye-btn { position: absolute; right: 4px; top: 4px; width: 48px; height: 48px; border: 0; background: none; font-size: 24px; cursor: pointer; border-radius: 10px; }
+.jbs .drv-ask-note { margin: 4px 0 6px; font-weight: 600; color: var(--brand); }

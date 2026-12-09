@@ -25,8 +25,12 @@ const en = {
   consent:
     "I agree to share my Aadhaar number and mobile number with Jaagruk Bharat to create or download my ABHA card on the government website.",
   needConsent: "Please tick the box first",
-  start: "Start",
+  start: "Confirm and run",
   starting: "Please wait…",
+  aadhaarMissing: "We do not have your Aadhaar number yet. Please write it below.",
+  showNumber: "Show number",
+  hideNumber: "Hide number",
+  checkAadhaar: "Tap the eye to check every digit before you continue.",
   waitTitle: "Please wait, your turn is coming",
   waitBody: "Keep this page open. It will start by itself.",
   startError: "Could not start. Please try again.",
@@ -99,8 +103,12 @@ const hi: typeof en = {
   consent:
     "मैं सरकारी वेबसाइट पर अपना ABHA कार्ड बनाने या डाउनलोड करने के लिए अपना आधार नंबर और मोबाइल नंबर Jaagruk Bharat को देने के लिए सहमत हूँ।",
   needConsent: "पहले बॉक्स पर टिक करें",
-  start: "शुरू करें",
+  start: "पुष्टि करें और शुरू करें",
   starting: "रुकिए…",
+  aadhaarMissing: "हमारे पास आपका आधार नंबर नहीं है। कृपया नीचे लिखें।",
+  showNumber: "नंबर दिखाएँ",
+  hideNumber: "नंबर छिपाएँ",
+  checkAadhaar: "आगे बढ़ने से पहले आँख के निशान को दबाकर सभी अंक जाँच लें।",
   waitTitle: "थोड़ा रुकिए, आपकी बारी आने वाली है",
   waitBody: "यह पेज खुला रखें। काम अपने आप शुरू होगा।",
   startError: "शुरू नहीं हो पाया। फिर से कोशिश करें।",
@@ -155,7 +163,7 @@ export const DRIVER_TEXT: Record<Lang, typeof en> = { en, hi };
 export type DriverText = typeof en;
 
 /** The server's English failure reason, said in the driver's language (the ABHA fix messages in services.config). */
-export function plainReason(t: DriverText, reason?: string): string {
+export function plainReason<V>(t: Record<"reasonOther" | "reasonAadhaar" | "reasonMobileFull" | "reasonMobile", V>, reason?: string): V {
   if (!reason) return t.reasonOther;
   if (/6 ABHA|maximum (number )?of/i.test(reason)) return t.reasonMobileFull;
   if (/Aadhaar number|this Aadhaar/i.test(reason)) return t.reasonAadhaar;

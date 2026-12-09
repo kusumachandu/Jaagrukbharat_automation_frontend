@@ -4,20 +4,20 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { publicSession } from "@/lib/public-api";
 import { PublicAwaiting, PublicSessionView, RunStatus } from "@/lib/types";
 import { OtpBoxes } from "@/components/session/OtpBoxes";
-import { DriverText, plainReason } from "@/lib/driverText";
-import { DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
+import { plainReason } from "@/lib/driverText";
+import { DriverBoth, DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
 
 // The session window for a partner campaign's driver. One thing at a time, chosen by what the run is waiting for,
 // in the driver's language: none of the server's progress text is shown.
 export function DriverSession({ runId, sessionKey, view }: { runId: string; sessionKey: string; view: PublicSessionView }) {
-  const { lang, t, toggle } = useDriverLang();
+  const { t, plain } = useDriverLang();
   const { awaiting, summary, status } = view;
   const finished = status === RunStatus.SUCCESS || status === RunStatus.FAILED || status === RunStatus.CANCELLED;
   const pct = summary.stepsTotal > 0 ? Math.round((summary.stepsDone / summary.stepsTotal) * 100) : 5;
 
   let body: React.ReactNode;
   if (!finished && awaiting?.canAnswer) {
-    body = <Ask key={awaiting.prompt} t={t} runId={runId} sessionKey={sessionKey} awaiting={awaiting} />;
+    body = <Ask key={awaiting.prompt} t={t} plain={plain} runId={runId} sessionKey={sessionKey} awaiting={awaiting} />;
   } else if (!finished && awaiting) {
     body = (
       <div data-testid="on-hold">
@@ -69,13 +69,13 @@ export function DriverSession({ runId, sessionKey, view }: { runId: string; sess
   }
 
   return (
-    <DriverShell lang={lang} t={t} toggle={toggle}>
+    <DriverShell t={t}>
       <div aria-live="polite">{body}</div>
     </DriverShell>
   );
 }
 
-function Ask({ t, runId, sessionKey, awaiting }: { t: DriverText; runId: string; sessionKey: string; awaiting: PublicAwaiting }) {
+function Ask({ t, plain, runId, sessionKey, awaiting }: { t: DriverBoth; plain: Record<string, string>; runId: string; sessionKey: string; awaiting: PublicAwaiting }) {
   const [value, setValue] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -162,7 +162,7 @@ function Ask({ t, runId, sessionKey, awaiting }: { t: DriverText; runId: string;
           <div className="captcha drv-captcha">
             {image ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img data-testid="prompt-image" src={image} alt={t.captchaTitle} />
+              <img data-testid="prompt-image" src={image} alt={plain.captchaTitle} />
             ) : (
               <span>{t.pictureLoading}</span>
             )}
@@ -176,7 +176,7 @@ function Ask({ t, runId, sessionKey, awaiting }: { t: DriverText; runId: string;
             inputMode="numeric"
             autoComplete="off"
             maxLength={4}
-            placeholder={t.answer}
+            placeholder={plain.answer}
             value={value}
             onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))}
           />

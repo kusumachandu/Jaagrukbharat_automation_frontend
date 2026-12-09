@@ -1,53 +1,39 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { BRAND_NAME, SUPPORT_PHONE } from "@/lib/brand";
-import { DRIVER_TEXT, DriverText, Lang } from "@/lib/driverText";
+import { DRIVER_TEXT, DriverText } from "@/lib/driverText";
 
-const LANG_KEY = "jb-driver-lang";
+/** One line in both languages: Hindi first, the same thing in English underneath. */
+function Both({ hi, en }: { hi: string; en: string }) {
+  return (
+    <>
+      <span className="drv-hi">{hi}</span>
+      <span className="drv-en">{en}</span>
+    </>
+  );
+}
 
-/** Hindi unless the driver chose English before on this phone. */
-export function useDriverLang(): { lang: Lang; t: DriverText; toggle: () => void } {
-  const [lang, setLang] = useState<Lang>("hi");
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem(LANG_KEY) === "en") setLang("en");
-    } catch {
-      /* storage blocked: stay in Hindi */
-    }
-  }, []);
-  const toggle = () => {
-    const next: Lang = lang === "hi" ? "en" : "hi";
-    setLang(next);
-    try {
-      window.localStorage.setItem(LANG_KEY, next);
-    } catch {
-      /* not remembered, that is all */
-    }
-  };
-  return { lang, t: DRIVER_TEXT[lang], toggle };
+const keys = Object.keys(DRIVER_TEXT.en) as Array<keyof DriverText>;
+/** Every message as Hindi + English, ready to place in the page. */
+export const BOTH = Object.fromEntries(keys.map((k) => [k, <Both key={k} hi={DRIVER_TEXT.hi[k]} en={DRIVER_TEXT.en[k]} />])) as Record<
+  keyof DriverText,
+  React.ReactNode
+>;
+/** The same two languages on one line, for the few places that only take plain text (a picture's description, a placeholder). */
+export const PLAIN = Object.fromEntries(keys.map((k) => [k, `${DRIVER_TEXT.hi[k]} / ${DRIVER_TEXT.en[k]}`])) as Record<keyof DriverText, string>;
+
+export type DriverBoth = typeof BOTH;
+
+/** Hindi and English are always shown together: nobody has to find a language button first. */
+export function useDriverLang(): { t: DriverBoth; plain: typeof PLAIN } {
+  return { t: BOTH, plain: PLAIN };
 }
 
 /** The frame of every driver screen: both partners' logos, the language switch, and a way to call for help. */
-export function DriverShell({
-  lang,
-  t,
-  toggle,
-  children,
-}: {
-  lang: Lang;
-  t: DriverText;
-  toggle: () => void;
-  children: React.ReactNode;
-}) {
+export function DriverShell({ t, children }: { t: DriverBoth; children: React.ReactNode }) {
   return (
-    <div className="jbs drv" lang={lang}>
+    <div className="jbs drv">
       <div className="wrap">
-        <div className="drv-lang">
-          <button type="button" data-testid="lang-toggle" onClick={toggle}>
-            {t.switchTo}
-          </button>
-        </div>
         <header className="drv-brands" data-testid="partner-logos">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="eicher" src="/eicher-logo.png" alt="Eicher" />
@@ -68,7 +54,7 @@ export function DriverShell({
   );
 }
 
-export function DriverMessage({ icon, title, body, children }: { icon: string; title: string; body?: string; children?: React.ReactNode }) {
+export function DriverMessage({ icon, title, body, children }: { icon: string; title: React.ReactNode; body?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="card drv-msg">
       <div className="drv-icon" aria-hidden>

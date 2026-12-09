@@ -206,7 +206,7 @@ export default function CampaignsPage() {
               }}
               accept=".xlsx,.csv"
               maxBytes={2 * 1024 * 1024}
-              hint="Columns: Name, Area, Aadhaar, Mobile, Driver · only rows with Driver = TRUE are imported · up to 500 rows"
+              hint="Columns: Name, Area, Aadhaar (may be empty), Mobile, Driver · only rows with Driver = TRUE are imported · up to 500 rows"
               testId="campaign-file"
             />
             <div className="flex justify-end gap-2 mt-3">
