@@ -11,6 +11,8 @@ import { API_BASE, ApiError, api, downloadFile, getToken } from "@/lib/api";
 // Partner campaigns: leads from a sheet who each get a WhatsApp link and make their own card. Not "Run from a sheet",
 // which runs every row straight away.
 const CAMPAIGN = "eicher";
+const NO_LOT = "(none)";
+const ALL_LOTS = "All lots";
 const CALL_RESULTS = ["No answer", "Will do it", "Needs help", "Wrong number", "Not interested", "Done"];
 
 interface Status {
@@ -30,6 +32,7 @@ interface Status {
 
 interface Lead {
   id: string;
+  lot: string;
   runId: string;
   name: string;
   mobile: string;
@@ -56,6 +59,8 @@ export default function CampaignsPage() {
   const [status, setStatus] = useState<Status | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [filter, setFilter] = useState("All");
+  const [lot, setLot] = useState(ALL_LOTS);
+  const [lotName, setLotName] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,6 +98,7 @@ export default function CampaignsPage() {
       const form = new FormData();
       form.append("file", file);
       form.append("dryRun", String(dryRun));
+      if (lotName.trim()) form.append("lot", lotName.trim());
       const token = getToken();
       const res = await fetch(`${API_BASE}/campaigns/${CAMPAIGN}/upload`, {
         method: "POST",
@@ -106,6 +112,7 @@ export default function CampaignsPage() {
       setUpload({ dryRun, ...(await res.json()) });
       if (!dryRun) {
         setFile(null);
+        setLotName("");
         void load();
       }
     } catch (e) {
@@ -150,11 +157,15 @@ export default function CampaignsPage() {
     );
   }
 
+  // One list per upload, in the order they were uploaded (the nudges go out in this order too).
+  const lots = new Map<string, Lead[]>();
+  for (const l of leads) lots.set(l.lot || NO_LOT, [...(lots.get(l.lot || NO_LOT) ?? []), l]);
+  const inLot = lot === ALL_LOTS ? leads : (lots.get(lot) ?? []);
   const counts = new Map<string, number>();
-  for (const l of leads) counts.set(l.status, (counts.get(l.status) ?? 0) + 1);
-  const toCall = leads.filter((l) => l.call).length;
+  for (const l of inLot) counts.set(l.status, (counts.get(l.status) ?? 0) + 1);
+  const toCall = inLot.filter((l) => l.call).length;
   const filters = ["All", "To call", ...counts.keys()];
-  const shown = leads.filter((l) => (filter === "All" ? true : filter === "To call" ? !!l.call : l.status === filter));
+  const shown = inLot.filter((l) => (filter === "All" ? true : filter === "To call" ? !!l.call : l.status === filter));
 
   const warnings: string[] = [];
   if (status) {
@@ -176,8 +187,17 @@ export default function CampaignsPage() {
         eyebrow="Campaigns"
         title="Eicher drivers"
         actions={
-          <button className="btn-ghost" onClick={() => downloadFile(`/campaigns/${CAMPAIGN}/report?format=csv`, `${CAMPAIGN}-report.csv`).catch((e) => setError(e.message))}>
-            Download report (.csv)
+          <button
+            className="btn-ghost"
+            data-testid="download-report"
+            onClick={() =>
+              downloadFile(
+                `/campaigns/${CAMPAIGN}/report?format=csv${lot === ALL_LOTS ? "" : `&lot=${encodeURIComponent(lot)}`}`,
+                `${CAMPAIGN}${lot === ALL_LOTS ? "" : `-${lot.replace(/[^a-z0-9]+/gi, "-")}`}-report.csv`,
+              ).catch((e) => setError(e.message))
+            }
+          >
+            {lot === ALL_LOTS ? "Download report (.csv)" : "Download this lot's report (.csv)"}
           </button>
         }
       />
@@ -206,10 +226,19 @@ export default function CampaignsPage() {
               }}
               accept=".xlsx,.csv"
               maxBytes={2 * 1024 * 1024}
-              hint="Columns: Name, Area, Aadhaar (may be empty), Mobile, Driver · only rows with Driver = TRUE are imported · up to 500 rows"
+              hint="Columns: Name, Area, Aadhaar (may be empty), Mobile, Driver · only rows with Driver = TRUE are imported · up to 600 rows per lot"
               testId="campaign-file"
             />
-            <div className="flex justify-end gap-2 mt-3">
+            <div className="flex flex-wrap justify-end items-center gap-2 mt-3">
+              <input
+                className="input !py-1 text-sm w-64"
+                placeholder="Lot name (e.g. Pune batch 1)"
+                aria-label="Lot name"
+                data-testid="lot-name"
+                maxLength={60}
+                value={lotName}
+                onChange={(e) => setLotName(e.target.value)}
+              />
               <button className="btn-ghost" disabled={!file || busy} onClick={() => send(true)} data-testid="campaign-check">
                 Check sheet
               </button>
@@ -254,10 +283,33 @@ export default function CampaignsPage() {
         )}
         {notice && <p className="text-ok text-sm mb-3">{notice}</p>}
 
+        {lots.size > 0 && (
+          <div className="mb-4" data-testid="campaign-lots">
+            <div className="flex flex-wrap gap-2 mb-2">
+              {[ALL_LOTS, ...lots.keys()].map((name) => (
+                <button
+                  key={name}
+                  onClick={() => {
+                    setLot(name);
+                    setFilter("All");
+                  }}
+                  className={`btn-ghost ${lot === name ? "!text-signal !border-signal/50" : ""}`}
+                >
+                  {name} ({name === ALL_LOTS ? leads.length : lots.get(name)?.length})
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-text-muted" data-testid="lot-summary">
+              {lot === ALL_LOTS ? "All lots" : lot}: {inLot.length} drivers · {inLot.filter((l) => l.status === "Success").length} done ·{" "}
+              {inLot.filter((l) => l.status.startsWith("Failed")).length} failed · {inLot.filter((l) => l.status === "Link not sent yet").length} waiting for their link ·{" "}
+              {inLot.filter((l) => l.call).length} to call
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 mb-3">
           {filters.map((f) => (
             <button key={f} onClick={() => setFilter(f)} className={`btn-ghost ${filter === f ? "!text-signal !border-signal/50" : ""}`}>
-              {f} ({f === "All" ? leads.length : f === "To call" ? toCall : counts.get(f)})
+              {f} ({f === "All" ? inLot.length : f === "To call" ? toCall : counts.get(f)})
             </button>
           ))}
         </div>
@@ -265,7 +317,7 @@ export default function CampaignsPage() {
           <table className="w-full text-xs font-mono" data-testid="campaign-leads">
             <thead className="bg-ink-panel text-text-muted text-left">
               <tr>
-                {["Driver", "Mobile", "Status", "Call", "Call result", "Note", ""].map((h, i) => (
+                {["Driver", ...(lot === ALL_LOTS ? ["Lot"] : []), "Mobile", "Status", "Call", "Call result", "Note", ""].map((h, i) => (
                   <th key={i} className="px-3 py-2">
                     {h}
                   </th>
@@ -279,6 +331,7 @@ export default function CampaignsPage() {
                     {l.name}
                     <div className="text-text-dim">{l.area}</div>
                   </td>
+                  {lot === ALL_LOTS && <td className="px-3 py-2 text-text-dim">{l.lot || NO_LOT}</td>}
                   <td className="px-3 py-2">
                     <a href={`tel:+91${l.mobile}`} className="hover:text-signal">
                       {l.mobile}
@@ -326,7 +379,7 @@ export default function CampaignsPage() {
               ))}
               {!shown.length && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-6 text-center text-text-muted">
+                  <td colSpan={8} className="px-3 py-6 text-center text-text-muted">
                     {leads.length ? "Nobody in this list." : "No drivers imported yet."}
                   </td>
                 </tr>
