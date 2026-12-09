@@ -250,6 +250,8 @@ export function DriverStart({
           {KEYS.map((key) => {
             const field = form.fields.find((f) => f.key === key);
             if (!field) return null;
+            // The mobile came with the lead: only asked when it is missing or the portal refused it.
+            if (key === "mobile" && field.prefilled && !form.fixes?.mobile) return null;
             const isAadhaar = key === "aadhaarNumber";
             const mustType = !field.prefilled;
             return (
