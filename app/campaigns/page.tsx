@@ -61,6 +61,10 @@ export default function CampaignsPage() {
   const [filter, setFilter] = useState("All");
   const [lot, setLot] = useState(ALL_LOTS);
   const [lotName, setLotName] = useState("");
+  // Export filters: days are YYYY-MM-DD (India time), outcome is "", "success" or "failed".
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+  const [exportOutcome, setExportOutcome] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [upload, setUpload] = useState<Upload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -187,18 +191,36 @@ export default function CampaignsPage() {
         eyebrow="Campaigns"
         title="Eicher drivers"
         actions={
-          <button
-            className="btn-ghost"
-            data-testid="download-report"
-            onClick={() =>
-              downloadFile(
-                `/campaigns/${CAMPAIGN}/report?format=csv${lot === ALL_LOTS ? "" : `&lot=${encodeURIComponent(lot)}`}`,
-                `${CAMPAIGN}${lot === ALL_LOTS ? "" : `-${lot.replace(/[^a-z0-9]+/gi, "-")}`}-report.csv`,
-              ).catch((e) => setError(e.message))
-            }
-          >
-            {lot === ALL_LOTS ? "Download report (.csv)" : "Download this lot's report (.csv)"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs text-text-muted flex items-center gap-1">
+              From
+              <input type="date" className="input !py-1 text-sm" data-testid="export-from" max={exportTo || undefined} value={exportFrom} onChange={(e) => setExportFrom(e.target.value)} />
+            </label>
+            <label className="text-xs text-text-muted flex items-center gap-1">
+              To
+              <input type="date" className="input !py-1 text-sm" data-testid="export-to" min={exportFrom || undefined} value={exportTo} onChange={(e) => setExportTo(e.target.value)} />
+            </label>
+            <select className="input !py-1 text-sm" aria-label="Outcome" data-testid="export-outcome" value={exportOutcome} onChange={(e) => setExportOutcome(e.target.value)}>
+              <option value="">All outcomes</option>
+              <option value="success">Success</option>
+              <option value="failed">Failed</option>
+            </select>
+            <button
+              className="btn-ghost"
+              data-testid="download-report"
+              onClick={() => {
+                const q = new URLSearchParams({ format: "csv" });
+                if (lot !== ALL_LOTS) q.set("lot", lot);
+                if (exportFrom) q.set("from", exportFrom);
+                if (exportTo) q.set("to", exportTo);
+                if (exportOutcome) q.set("outcome", exportOutcome);
+                const parts = [CAMPAIGN, lot === ALL_LOTS ? "" : lot.replace(/[^a-z0-9]+/gi, "-"), exportFrom, exportTo && `to-${exportTo}`, exportOutcome].filter(Boolean);
+                downloadFile(`/campaigns/${CAMPAIGN}/report?${q}`, `${parts.join("-")}-report.csv`).catch((e) => setError(e.message));
+              }}
+            >
+              {lot === ALL_LOTS ? "Download report (.csv)" : "Download this lot's report (.csv)"}
+            </button>
+          </div>
         }
       />
       <div className="p-8 max-w-6xl">

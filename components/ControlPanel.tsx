@@ -93,6 +93,12 @@ export function ControlPanel({ status, control, intervention, steps, onTake, onR
           </button>
         </form>
 
+        {running && (
+          <p className="text-[11px] text-text-dim mb-3" data-testid="pausing-hint">
+            The automation is finishing its current step, then it stops. You can already use the browser; Resume
+            becomes available once it has paused.
+          </p>
+        )}
         <label className="block text-[11px] text-text-dim mb-1">Continue the automation from</label>
         <select
           value={from}
@@ -121,7 +127,7 @@ export function ControlPanel({ status, control, intervention, steps, onTake, onR
         <div className="flex gap-2 mt-2">
           <button
             onClick={() => run("resume", () => onResume(from === AUTO ? AUTO : Number(from)))}
-            disabled={busy !== null}
+            disabled={busy !== null || running}
             data-testid="resume-automation"
             className="rounded-md bg-signal text-ink font-semibold text-sm px-4 py-1.5 disabled:opacity-40"
           >
@@ -168,7 +174,7 @@ export function ControlPanel({ status, control, intervention, steps, onTake, onR
       <div>
         <div className="text-sm text-text-primary">{paused ? "Take over the browser yourself" : "Take control of the browser"}</div>
         <div className="text-[11px] text-text-dim">
-          {paused ? "You get it right away; the automation waits." : "The run pauses after the current step, then it is yours."}
+          {paused ? "You get it right away; the automation waits." : "You get it right away; the run stops after its current step."}
         </div>
       </div>
       <button
