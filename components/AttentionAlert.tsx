@@ -116,7 +116,8 @@ export function AttentionAlert() {
       if (inFlight) return;
       inFlight = true;
       try {
-        const runs = await api.get<RunListItem[]>("/runs?limit=100");
+        // Only a paused run can be waiting on a person, so ask for just those (a handful) instead of the latest 100.
+        const runs = await api.get<RunListItem[]>("/runs?status=paused&limit=100");
         if (stop) return;
         // A person who took the browser themselves does not need an alert about it.
         const now = runs.filter(

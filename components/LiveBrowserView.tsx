@@ -99,13 +99,18 @@ export function LiveBrowserView({
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let inFlight = false; // don't ask for another picture while the last one is still coming
 
     async function poll() {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await api.get<{ dataUrl: string }>(`/runs/${runId}/screenshot`);
         if (!cancelled) setFrame(res.dataUrl);
       } catch {
         // No active browser session yet (or between runs) — next tick retries.
+      } finally {
+        inFlight = false;
       }
     }
 

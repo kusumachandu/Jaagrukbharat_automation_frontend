@@ -70,7 +70,11 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
     setView(v);
   };
 
+  // One refresh at a time: while the last one is still waiting for the server, don't start another (they would pile up).
+  const polling = useRef(false);
   const poll = useCallback(async () => {
+    if (polling.current) return;
+    polling.current = true;
     try {
       const r = await api.get<Run>(`/runs/${params.id}`);
       setRun(r);
@@ -112,6 +116,8 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
       }
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load run");
+    } finally {
+      polling.current = false;
     }
   }, [params.id]);
 
