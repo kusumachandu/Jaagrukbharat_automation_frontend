@@ -109,7 +109,12 @@ export function AttentionAlert() {
   useEffect(() => {
     if (hidden) return;
     let stop = false;
+    // Never ask again while the last answer is still on its way: on a slow server the requests would only pile up
+    // (each one keeps the backend busy, which makes the next one slower still).
+    let inFlight = false;
     const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const runs = await api.get<RunListItem[]>("/runs?limit=100");
         if (stop) return;
@@ -130,6 +135,8 @@ export function AttentionAlert() {
         }
       } catch {
         // the page's own requests surface errors; the alert just tries again
+      } finally {
+        inFlight = false;
       }
     };
     void tick();

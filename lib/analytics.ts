@@ -135,7 +135,13 @@ export function useAnalytics<T>(path: string | null, refreshMs = 0): Fetched<T> 
   useEffect(() => {
     if (!path) return;
     let alive = true;
+    // A timed refresh waits for the previous request to finish instead of stacking another one behind it.
+    let refreshing = false;
     const run = async (quiet: boolean) => {
+      if (quiet) {
+        if (refreshing) return;
+        refreshing = true;
+      }
       const mine = ++seq.current;
       const hit = memory.get(path);
       if (!quiet && hit && Date.now() - hit.at < FRESH_MS) {
@@ -152,6 +158,8 @@ export function useAnalytics<T>(path: string | null, refreshMs = 0): Fetched<T> 
       } catch (e) {
         if (!alive || mine !== seq.current) return;
         setState((s) => ({ data: s.data, loading: false, error: e instanceof ApiError ? e.message : "Could not load this" }));
+      } finally {
+        if (quiet) refreshing = false;
       }
     };
     run(false);
