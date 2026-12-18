@@ -8,26 +8,14 @@ import { useAuth } from "@/lib/auth-context";
 import { PageHeader } from "@/components/PageHeader";
 import { SearchBox, ViewToggle, useViewMode } from "@/components/ViewToggle";
 import { api, ApiError } from "@/lib/api";
-import { ago, fmtDuration, fmtNum, fmtPct } from "@/lib/analytics";
 import { Workflow, TriggerType, StepType } from "@/lib/types";
 
-// What the last 30 days looked like for a workflow (from the analytics service). Optional: if it can't be
-// loaded the cards simply show no numbers.
-interface Stats {
-  total: number;
-  successRate: number | null;
-  durationP50Ms: number | null;
-  lastRunAt: string;
-}
-
 type StatusFilter = "all" | "active" | "inactive";
-type SortKey = "edited" | "name" | "runs" | "success";
+type SortKey = "edited" | "name";
 
 const SORTS: Array<{ id: SortKey; label: string }> = [
   { id: "edited", label: "Recently edited" },
   { id: "name", label: "Name A–Z" },
-  { id: "runs", label: "Most runs" },
-  { id: "success", label: "Lowest success first" },
 ];
 
 // Each workflow gets a stable accent colour from its name, so a card is recognisable at a glance.
@@ -43,7 +31,6 @@ export default function WorkflowsPage() {
   const { readOnly } = useAuth(); // Observers can look but not run, copy, delete or create
   const router = useRouter();
   const [workflows, setWorkflows] = useState<Workflow[] | null>(null);
-  const [stats, setStats] = useState<Map<string, Stats>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [view, setView] = useViewMode("workflows", "grid");
@@ -57,12 +44,6 @@ export default function WorkflowsPage() {
       .get<Workflow[]>("/workflows")
       .then(setWorkflows)
       .catch((e) => setError(e instanceof ApiError ? e.message : "Failed to load workflows"));
-    const to = new Date();
-    const from = new Date(to.getTime() - 30 * 86_400_000);
-    api
-      .get<Array<Stats & { workflowId: string }>>(`/analytics/services?from=${from.toISOString()}&to=${to.toISOString()}`)
-      .then((rows) => setStats(new Map(rows.map((r) => [r.workflowId, r]))))
-      .catch(() => {});
   }, [user]);
 
   async function runNow(id: string) {
@@ -109,20 +90,16 @@ export default function WorkflowsPage() {
         (status === "all" || (status === "active" ? w.isActive : !w.isActive)) &&
         (!q || w.name.toLowerCase().includes(q) || (w.description ?? "").toLowerCase().includes(q)),
     );
-    const s = (w: Workflow) => stats.get(w._id);
     return list.sort((a, b) => {
       if (sort === "name") return a.name.localeCompare(b.name);
-      if (sort === "runs") return (s(b)?.total ?? 0) - (s(a)?.total ?? 0);
-      if (sort === "success") return (s(a)?.successRate ?? 101) - (s(b)?.successRate ?? 101);
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
-  }, [workflows, stats, query, status, sort]);
+  }, [workflows, query, status, sort]);
 
   if (authLoading || !user) return null;
 
   const total = workflows?.length ?? 0;
   const activeCount = (workflows ?? []).filter((w) => w.isActive).length;
-  const runs30 = [...stats.values()].reduce((a, s) => a + s.total, 0);
   const actions = { runNow, duplicate, remove, busyId, readOnly };
 
   return (
@@ -157,9 +134,6 @@ export default function WorkflowsPage() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-text-muted mb-5">
               <span><span className="font-display font-semibold text-text-primary tabular-nums">{total}</span> workflows</span>
               <span><span className="font-display font-semibold text-ok tabular-nums">{activeCount}</span> active</span>
-              {runs30 > 0 && (
-                <span><span className="font-display font-semibold text-text-primary tabular-nums">{fmtNum(runs30)}</span> runs in the last 30 days</span>
-              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 mb-6">
@@ -204,13 +178,13 @@ export default function WorkflowsPage() {
           (view === "grid" ? (
             <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(310px,1fr))]" data-testid="workflow-grid">
               {shown.map((wf) => (
-                <WorkflowCard key={wf._id} wf={wf} stats={stats.get(wf._id)} {...actions} />
+                <WorkflowCard key={wf._id} wf={wf} {...actions} />
               ))}
             </div>
           ) : (
             <div className="flex flex-col gap-2" data-testid="workflow-list">
               {shown.map((wf) => (
-                <WorkflowRow key={wf._id} wf={wf} stats={stats.get(wf._id)} {...actions} />
+                <WorkflowRow key={wf._id} wf={wf} {...actions} />
               ))}
             </div>
           ))}
@@ -258,22 +232,6 @@ function StepStrip({ wf }: { wf: Workflow }) {
   );
 }
 
-function Ring({ value, size = 38 }: { value: number | null; size?: number }) {
-  const r = (size - 6) / 2;
-  const c = 2 * Math.PI * r;
-  const pct = value ?? 0;
-  const color = value === null ? "var(--c-cancelled)" : value >= 85 ? "var(--c-success)" : value >= 60 ? "var(--c-accent)" : "var(--c-failed)";
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} title={value === null ? "No finished runs yet" : `${fmtPct(value)} of finished runs succeeded`}>
-      <svg width={size} height={size} className="-rotate-90" aria-hidden>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--c-grid)" strokeWidth="3.5" />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} style={{ transition: "stroke-dashoffset .6s ease" }} />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-text-primary">{value === null ? "–" : Math.round(value)}</span>
-    </div>
-  );
-}
-
 function Tile({ name, accent }: { name: string; accent: string }) {
   return (
     <span
@@ -301,15 +259,6 @@ function Badges({ wf }: { wf: Workflow }) {
       </span>
       <span className="text-ink-line">·</span>
       <span className="text-[10px] font-mono text-text-dim">v{wf.version}</span>
-    </div>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[10px] font-mono uppercase tracking-wider text-text-dim">{label}</div>
-      <div className="text-sm font-medium text-text-primary tabular-nums truncate">{value}</div>
     </div>
   );
 }
@@ -361,7 +310,7 @@ function RunButton({ id, runNow, busyId, readOnly }: { id: string } & CardAction
   );
 }
 
-function WorkflowCard({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & CardActions) {
+function WorkflowCard({ wf, ...a }: { wf: Workflow } & CardActions) {
   const accent = accentOf(wf.name);
   return (
     <article
@@ -380,7 +329,6 @@ function WorkflowCard({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & Car
           </h3>
           <Badges wf={wf} />
         </div>
-        <Ring value={stats?.successRate ?? null} />
       </div>
 
       <p className="mt-3 text-[13px] text-text-muted leading-relaxed line-clamp-2 min-h-[3.25em]">
@@ -389,13 +337,7 @@ function WorkflowCard({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & Car
 
       <div className="mt-auto pt-4"><StepStrip wf={wf} /></div>
 
-      <div className="mt-4 grid grid-cols-3 gap-3 border-t border-ink-line pt-3">
-        <Stat label="Runs · 30d" value={stats ? fmtNum(stats.total) : "—"} />
-        <Stat label="Typical" value={stats ? fmtDuration(stats.durationP50Ms) : "—"} />
-        <Stat label="Last run" value={stats ? ago(stats.lastRunAt) : "never"} />
-      </div>
-
-      <div className="mt-4 flex items-center gap-2">
+      <div className="mt-4 flex items-center gap-2 border-t border-ink-line pt-3">
         <RunButton id={wf._id} {...a} />
         <Link href={`/workflows/${wf._id}/runs`} className="btn-ghost !py-1.5 !text-xs relative z-10">History</Link>
         <span className="ml-auto" />
@@ -405,7 +347,7 @@ function WorkflowCard({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & Car
   );
 }
 
-function WorkflowRow({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & CardActions) {
+function WorkflowRow({ wf, ...a }: { wf: Workflow } & CardActions) {
   const accent = accentOf(wf.name);
   return (
     <article
@@ -422,12 +364,6 @@ function WorkflowRow({ wf, stats, ...a }: { wf: Workflow; stats?: Stats } & Card
         <Badges wf={wf} />
       </div>
       <div className="hidden lg:block w-56 shrink-0"><StepStrip wf={wf} /></div>
-      <div className="hidden md:grid grid-cols-3 gap-5 w-[270px] shrink-0">
-        <Stat label="Runs · 30d" value={stats ? fmtNum(stats.total) : "—"} />
-        <Stat label="Typical" value={stats ? fmtDuration(stats.durationP50Ms) : "—"} />
-        <Stat label="Last run" value={stats ? ago(stats.lastRunAt) : "never"} />
-      </div>
-      <Ring value={stats?.successRate ?? null} />
       <div className="flex items-center gap-2 shrink-0">
         <RunButton id={wf._id} {...a} />
         <Link href={`/workflows/${wf._id}/runs`} className="btn-ghost !py-1.5 !text-xs relative z-10">History</Link>

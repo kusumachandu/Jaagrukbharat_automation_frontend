@@ -19,8 +19,9 @@ export interface Filters {
   savedSignIn: "" | "yes" | "no";
 }
 
+// One day by default: a longer window makes the server read every run in it, which got slow as runs piled up.
 export const DEFAULT_FILTERS: Filters = {
-  preset: "7d",
+  preset: "24h",
   workflowId: [],
   status: [],
   trigger: [],
@@ -77,7 +78,7 @@ export function filtersFromParams(sp: URLSearchParams): Filters {
   const list = (k: string) => (sp.get(k) ?? "").split(",").filter(Boolean);
   const yn = (k: string): "" | "yes" | "no" => (sp.get(k) === "yes" ? "yes" : sp.get(k) === "no" ? "no" : "");
   return {
-    preset: [...PRESETS.map((p) => p.id), "custom"].includes(preset) ? preset : "7d",
+    preset: [...PRESETS.map((p) => p.id), "custom"].includes(preset) ? preset : DEFAULT_FILTERS.preset,
     from: sp.get("from") ?? undefined,
     to: sp.get("to") ?? undefined,
     workflowId: list("workflow"),
