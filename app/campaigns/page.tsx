@@ -45,6 +45,15 @@ interface Lead {
   tries: number;
 }
 
+interface Summary {
+  lots: Array<{ name: string; count: number }>;
+  total: number;
+  toCall: number;
+  counts: Record<string, number>;
+}
+
+const PAGE_SIZE = 50;
+
 interface Upload {
   dryRun: boolean;
   added: number;
@@ -58,6 +67,9 @@ export default function CampaignsPage() {
   const { isSuperAdmin, readOnly } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [page, setPage] = useState(1);
+  const [listTotal, setListTotal] = useState(0);
   const [filter, setFilter] = useState("All");
   const [lot, setLot] = useState(ALL_LOTS);
   const [lotName, setLotName] = useState("");
@@ -73,23 +85,37 @@ export default function CampaignsPage() {
 
   const allowed = !!user && !readOnly;
 
+  // The server counts and pages: only the numbers and the 50 rows on screen are fetched, however many drivers there are.
   const load = useCallback(async () => {
     try {
-      const [s, r] = await Promise.all([
+      const q = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+      const summaryQ = new URLSearchParams();
+      if (lot !== ALL_LOTS) {
+        q.set("lot", lot);
+        summaryQ.set("lot", lot);
+      }
+      if (filter !== "All") q.set("outcome", filter);
+      const [s, sum, r] = await Promise.all([
         api.get<Status>(`/campaigns/${CAMPAIGN}/status`),
-        api.get<{ rows: Lead[] }>(`/campaigns/${CAMPAIGN}/report`),
+        api.get<Summary>(`/campaigns/${CAMPAIGN}/summary?${summaryQ}`),
+        api.get<{ rows: Lead[]; total: number }>(`/campaigns/${CAMPAIGN}/leads?${q}`),
       ]);
       setStatus(s);
+      setSummary(sum);
       setLeads(r.rows);
+      setListTotal(r.total);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load the campaign");
     }
-  }, []);
+  }, [page, lot, filter]);
 
   useEffect(() => {
     if (!allowed) return;
     void load();
-    const t = setInterval(() => void load(), 15_000);
+    // Slower than before (the page is only a view of the work going on), and paused while the tab is hidden.
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 30_000);
     return () => clearInterval(t);
   }, [allowed, load]);
 
@@ -161,15 +187,13 @@ export default function CampaignsPage() {
     );
   }
 
-  // One list per upload, in the order they were uploaded (the nudges go out in this order too).
-  const lots = new Map<string, Lead[]>();
-  for (const l of leads) lots.set(l.lot || NO_LOT, [...(lots.get(l.lot || NO_LOT) ?? []), l]);
-  const inLot = lot === ALL_LOTS ? leads : (lots.get(lot) ?? []);
-  const counts = new Map<string, number>();
-  for (const l of inLot) counts.set(l.status, (counts.get(l.status) ?? 0) + 1);
-  const toCall = inLot.filter((l) => l.call).length;
+  const lotList = summary?.lots ?? [];
+  const counts = new Map(Object.entries(summary?.counts ?? {}));
+  const toCall = summary?.toCall ?? 0;
   const filters = ["All", "To call", ...counts.keys()];
-  const shown = inLot.filter((l) => (filter === "All" ? true : filter === "To call" ? !!l.call : l.status === filter));
+  const shown = leads;
+  const pages = Math.max(Math.ceil(listTotal / PAGE_SIZE), 1);
+  const countOf = (name: string) => (name === ALL_LOTS ? lotList.reduce((n, l) => n + l.count, 0) : (lotList.find((l) => l.name === name)?.count ?? 0));
 
   const warnings: string[] = [];
   if (status) {
@@ -305,33 +329,41 @@ export default function CampaignsPage() {
         )}
         {notice && <p className="text-ok text-sm mb-3">{notice}</p>}
 
-        {lots.size > 0 && (
+        {lotList.length > 0 && (
           <div className="mb-4" data-testid="campaign-lots">
             <div className="flex flex-wrap gap-2 mb-2">
-              {[ALL_LOTS, ...lots.keys()].map((name) => (
+              {[ALL_LOTS, ...lotList.map((l) => l.name)].map((name) => (
                 <button
                   key={name}
                   onClick={() => {
                     setLot(name);
                     setFilter("All");
+                    setPage(1);
                   }}
                   className={`btn-ghost ${lot === name ? "!text-signal !border-signal/50" : ""}`}
                 >
-                  {name} ({name === ALL_LOTS ? leads.length : lots.get(name)?.length})
+                  {name} ({countOf(name)})
                 </button>
               ))}
             </div>
             <p className="text-xs text-text-muted" data-testid="lot-summary">
-              {lot === ALL_LOTS ? "All lots" : lot}: {inLot.length} drivers · {inLot.filter((l) => l.status === "Success").length} done ·{" "}
-              {inLot.filter((l) => l.status.startsWith("Failed")).length} failed · {inLot.filter((l) => l.status === "Link not sent yet").length} waiting for their link ·{" "}
-              {inLot.filter((l) => l.call).length} to call
+              {lot === ALL_LOTS ? "All lots" : lot}: {summary?.total ?? 0} drivers · {counts.get("Success") ?? 0} done ·{" "}
+              {[...counts].filter(([k]) => k.startsWith("Failed")).reduce((n, [, v]) => n + v, 0)} failed · {counts.get("Link not sent yet") ?? 0} waiting for their link ·{" "}
+              {toCall} to call
             </p>
           </div>
         )}
         <div className="flex flex-wrap gap-2 mb-3">
           {filters.map((f) => (
-            <button key={f} onClick={() => setFilter(f)} className={`btn-ghost ${filter === f ? "!text-signal !border-signal/50" : ""}`}>
-              {f} ({f === "All" ? inLot.length : f === "To call" ? toCall : counts.get(f)})
+            <button
+              key={f}
+              onClick={() => {
+                setFilter(f);
+                setPage(1);
+              }}
+              className={`btn-ghost ${filter === f ? "!text-signal !border-signal/50" : ""}`}
+            >
+              {f} ({f === "All" ? (summary?.total ?? 0) : f === "To call" ? toCall : counts.get(f)})
             </button>
           ))}
         </div>
@@ -402,13 +434,26 @@ export default function CampaignsPage() {
               {!shown.length && (
                 <tr>
                   <td colSpan={8} className="px-3 py-6 text-center text-text-muted">
-                    {leads.length ? "Nobody in this list." : "No drivers imported yet."}
+                    {summary?.total ? "Nobody in this list." : "No drivers imported yet."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        {pages > 1 && (
+          <div className="flex items-center justify-end gap-3 mt-3 text-xs text-text-muted" data-testid="campaign-pager">
+            <button className="btn-ghost" disabled={page <= 1} onClick={() => setPage((p) => Math.max(p - 1, 1))}>
+              Previous
+            </button>
+            <span>
+              Page {page} of {pages} · {listTotal} drivers, newest first
+            </span>
+            <button className="btn-ghost" disabled={page >= pages} onClick={() => setPage((p) => Math.min(p + 1, pages))}>
+              Next
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
