@@ -72,6 +72,10 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
 
   // One refresh at a time: while the last one is still waiting for the server, don't start another (they would pile up).
   const polling = useRef(false);
+  // The server has no pending intervention while you hold the browser yourself, or just after you hand it back
+  // (the run is still PAUSED for a moment). Asking then only produces a 404, so skip the call.
+  const controlRef = useRef<ControlState>(NO_CONTROL);
+  const skipInterventionUntil = useRef(0);
   const poll = useCallback(async () => {
     if (polling.current) return;
     polling.current = true;
@@ -92,7 +96,9 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
       setLogs(l);
 
       if (r.status === RunStatus.PAUSED) {
-        try {
+        if (controlRef.current.controlled || controlRef.current.requested || Date.now() < skipInterventionUntil.current) {
+          setIntervention(null);
+        } else try {
           const iv = await api.get<Intervention>(
             `/runs/${params.id}/interventions/pending`
           );
@@ -107,11 +113,15 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
       // Who has the browser: only meaningful while the run is going or paused.
       if (r.status === RunStatus.RUNNING || r.status === RunStatus.PAUSED) {
         try {
-          setControl(await api.get<ControlState>(`/runs/${params.id}/control`));
+          const c = await api.get<ControlState>(`/runs/${params.id}/control`);
+          controlRef.current = c;
+          setControl(c);
         } catch {
+          controlRef.current = NO_CONTROL;
           setControl(NO_CONTROL);
         }
       } else {
+        controlRef.current = NO_CONTROL;
         setControl(NO_CONTROL);
       }
     } catch (e) {
@@ -205,6 +215,8 @@ export default function RunDetailPage({ params }: { params: { id: string } }) {
   async function resumeFrom(order: number | "auto") {
     try {
       await api.post(`/runs/${params.id}/resume`, { action: ResolutionAction.RESUME, value: String(order) });
+      controlRef.current = { ...controlRef.current, controlled: false, requested: false };
+      skipInterventionUntil.current = Date.now() + 8000;
       setControl((c) => ({ ...c, controlled: false }));
       await poll();
     } catch (e) {
