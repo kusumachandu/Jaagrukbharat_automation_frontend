@@ -12,8 +12,15 @@ export function RailNav() {
   const [waiting, setWaiting] = useState(0);
 
   // Super Admins see how many people are waiting for approval.
+  // Not on standalone pages (login, signup, customer session/start) — the rail
+  // isn't shown there, so don't poll.
+  const standalone =
+    pathname === '/login' ||
+    pathname === '/signup' ||
+    !!pathname?.startsWith('/session/') ||
+    !!pathname?.startsWith('/start/');
   useEffect(() => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || standalone) return;
     const load = () =>
       api
         .get<{ count: number }>('/users/pending-count')
@@ -22,7 +29,7 @@ export function RailNav() {
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, standalone]);
 
   if (pathname === '/login' || pathname === '/signup') return null;
   // The end-user session window is a standalone page for someone who isn't an
