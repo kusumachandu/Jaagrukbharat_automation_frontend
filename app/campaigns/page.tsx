@@ -10,7 +10,11 @@ import { API_BASE, ApiError, api, downloadFile, getToken } from "@/lib/api";
 
 // Partner campaigns: leads from a sheet who each get a WhatsApp link and make their own card. Not "Run from a sheet",
 // which runs every row straight away.
-const CAMPAIGN = "eicher";
+const CAMPAIGNS = [
+  { key: "eicher", tab: "ABHA card", env: "EICHER" },
+  // Made automatically from the ABHA successes, so it has a report but no upload.
+  { key: "eicherayushman", tab: "Ayushman eligibility", env: "EICHER_AYUSHMAN" },
+];
 const NO_LOT = "(none)";
 const ALL_LOTS = "All lots";
 const CALL_RESULTS = ["No answer", "Will do it", "Needs help", "Wrong number", "Not interested", "Done"];
@@ -28,6 +32,7 @@ interface Status {
   maxRuns: number;
   workerConcurrency: number;
   activeRuns: number;
+  followUp?: { on: boolean };
 }
 
 interface Lead {
@@ -37,6 +42,7 @@ interface Lead {
   name: string;
   mobile: string;
   area: string;
+  eligibility: string;
   status: string;
   call: string;
   callResult: string;
@@ -63,6 +69,15 @@ interface Upload {
 const UPLOAD_LABEL = { added: "added", ready: "ready to import", duplicate: "already imported", invalid: "need fixing", not_driver: "not a driver" };
 
 export default function CampaignsPage() {
+  const [campaign, setCampaign] = useState(CAMPAIGNS[0].key);
+  // Keyed: switching starts afresh, so one campaign's late answer can never fill the other's table.
+  return <CampaignView key={campaign} campaign={campaign} onSwitch={setCampaign} />;
+}
+
+function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key: string) => void }) {
+  const CAMPAIGN = campaign;
+  const env = CAMPAIGNS.find((c) => c.key === campaign)!.env;
+  const followUp = campaign === "eicherayushman";
   const { user, loading } = useRequireAuth();
   const { isSuperAdmin, readOnly } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
@@ -107,7 +122,7 @@ export default function CampaignsPage() {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load the campaign");
     }
-  }, [page, lot, filter]);
+  }, [CAMPAIGN, page, lot, filter]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -197,11 +212,12 @@ export default function CampaignsPage() {
 
   const warnings: string[] = [];
   if (status) {
-    if (!status.intakeSecretSet) warnings.push("CAMPAIGN_INTAKE_SECRET is not set: the sheet cannot be imported.");
+    if (!followUp && !status.intakeSecretSet) warnings.push("CAMPAIGN_INTAKE_SECRET is not set: the sheet cannot be imported.");
     if (!status.whatsappConfigured) warnings.push("WhatsApp (Gallabox) is not set up: no link can be sent.");
-    if (!status.templateSet) warnings.push("EICHER_LINK_TEMPLATE is not set: no link can be sent.");
+    if (!status.templateSet) warnings.push(`${env}_LINK_TEMPLATE is not set: no link can be sent.`);
     if (!status.linkBaseSet) warnings.push("START_LINK_BASE is not set: the links will not open.");
-    if (!status.wavesOn) warnings.push("Sending is off (EICHER_WAVES). Imported drivers wait until it is turned on.");
+    if (status.followUp && !status.followUp.on) warnings.push(`Off (${env}_FOLLOWUP): drivers who finish their ABHA card now are not added here.`);
+    if (!followUp && !status.wavesOn) warnings.push("Sending is off (EICHER_WAVES). Imported drivers wait until it is turned on.");
     else if (!status.inSendingHours) warnings.push(`Outside sending hours (${status.hours}, India time). Sending resumes then.`);
     if (status.workerConcurrency < status.maxRuns)
       warnings.push(
@@ -248,10 +264,20 @@ export default function CampaignsPage() {
         }
       />
       <div className="p-8 max-w-6xl">
+        <div className="flex gap-2 mb-4" data-testid="campaign-tabs">
+          {CAMPAIGNS.map((c) => (
+            <button key={c.key} className={`btn-ghost ${campaign === c.key ? "!text-signal !border-signal/50" : ""}`} onClick={() => onSwitch(c.key)}>
+              {c.tab}
+            </button>
+          ))}
+        </div>
         {status && (
           <section className="mb-5 text-sm text-text-muted" data-testid="campaign-status">
             <p>
-              Links go out {status.waveSize} at a time, every {status.waveMinutes} minutes, {status.hours} India time. Running now:{" "}
+              {followUp
+                ? "A driver is added when their ABHA card succeeds, and gets the link a few minutes later"
+                : `Links go out ${status.waveSize} at a time, every ${status.waveMinutes} minutes`}
+              , {status.hours} India time. Running now{followUp ? " (ABHA and Ayushman together)" : ""}:{" "}
               <span className="text-text-primary">{status.activeRuns}</span> of {status.maxRuns}.
             </p>
             {warnings.map((w) => (
@@ -262,7 +288,7 @@ export default function CampaignsPage() {
           </section>
         )}
 
-        {isSuperAdmin && (
+        {isSuperAdmin && !followUp && (
           <section className="mb-8">
             <FileDropzone
               file={file}
@@ -371,7 +397,7 @@ export default function CampaignsPage() {
           <table className="w-full text-xs font-mono" data-testid="campaign-leads">
             <thead className="bg-ink-panel text-text-muted text-left">
               <tr>
-                {["Driver", ...(lot === ALL_LOTS ? ["Lot"] : []), "Mobile", "Status", "Call", "Call result", "Note", ""].map((h, i) => (
+                {["Driver", ...(lot === ALL_LOTS ? ["Lot"] : []), "Mobile", "Status", ...(followUp ? ["Eligibility"] : []), "Call", "Call result", "Note", ""].map((h, i) => (
                   <th key={i} className="px-3 py-2">
                     {h}
                   </th>
@@ -396,6 +422,7 @@ export default function CampaignsPage() {
                     {l.tries > 0 && <span className="text-text-dim"> · {l.tries} tries</span>}
                     {l.failureReason && <div className="text-text-dim max-w-xs">{l.failureReason}</div>}
                   </td>
+                  {followUp && <td className={`px-3 py-2 ${l.eligibility === "Eligible" ? "text-ok" : ""}`}>{l.eligibility || "—"}</td>}
                   <td className="px-3 py-2 text-warn">{l.call}</td>
                   <td className="px-3 py-2">
                     <select aria-label={`Call result for ${l.name}`} className="input !py-1 !text-xs" value={l.callResult} onChange={(e) => saveCall(l, e.target.value, l.callNote)}>
@@ -433,8 +460,8 @@ export default function CampaignsPage() {
               ))}
               {!shown.length && (
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-text-muted">
-                    {summary?.total ? "Nobody in this list." : "No drivers imported yet."}
+                  <td colSpan={followUp ? 9 : 8} className="px-3 py-6 text-center text-text-muted">
+                    {summary?.total ? "Nobody in this list." : followUp ? "No drivers yet." : "No drivers imported yet."}
                   </td>
                 </tr>
               )}

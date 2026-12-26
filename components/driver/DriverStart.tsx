@@ -3,7 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { fieldErrorsOf, publicStart, PublicReviewForm, PublicStartView } from "@/lib/public-api";
-import { plainReason } from "@/lib/driverText";
+import { isEligibilityCampaign, plainReason } from "@/lib/driverText";
 import { DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
 
 const MASKED = 8;
@@ -74,8 +74,10 @@ function AadhaarBox({
 }
 
 const WAIT_RETRY_MS = 15_000;
-const KEYS = ["aadhaarNumber", "mobile"] as const;
-type Key = (typeof KEYS)[number];
+// The questions of each campaign's workflow that the driver can see or change.
+const ABHA_KEYS = ["aadhaarNumber", "mobile"];
+const AYUSHMAN_KEYS = ["aadhaarNumber", "mobileNumber", "state"];
+type Key = string;
 
 const isWaiting = (e: unknown) => e instanceof ApiError && !!(e.body as { waiting?: boolean } | undefined)?.waiting;
 
@@ -91,10 +93,11 @@ export function DriverStart({
   reload: () => Promise<void>;
   openSession: (runId: string, sessionKey: string) => void;
 }) {
-  const { t, plain } = useDriverLang();
+  const { t, plain } = useDriverLang(view.campaign);
+  const KEYS = isEligibilityCampaign(view.campaign) ? AYUSHMAN_KEYS : ABHA_KEYS;
   const [form, setForm] = useState<PublicReviewForm | null>(null);
   const [editing, setEditing] = useState(false);
-  const [values, setValues] = useState<Record<Key, string>>({ aadhaarNumber: "", mobile: "" });
+  const [values, setValues] = useState<Record<Key, string>>({ aadhaarNumber: "" });
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -153,7 +156,7 @@ export function DriverStart({
       starting.current = false;
       setBusy(false);
     }
-  }, [token, values, openSession, reload]);
+  }, [token, values, openSession, reload, KEYS]);
 
   // No free place yet: ask again by itself while the page is open.
   useEffect(() => {
@@ -168,11 +171,13 @@ export function DriverStart({
     const aadhaar = form?.fields.find((f) => f.key === "aadhaarNumber");
     const wrong: Partial<Record<Key, boolean>> = {};
     if ((values.aadhaarNumber || (aadhaar && !aadhaar.prefilled)) && values.aadhaarNumber.length !== 12) wrong.aadhaarNumber = true;
-    if (values.mobile && values.mobile.length !== 10) wrong.mobile = true;
+    for (const key of KEYS) if (key.startsWith("mobile") && values[key] && values[key].length !== 10) wrong[key] = true;
+    const state = form?.fields.find((f) => f.key === "state");
+    if (state && !values.state && !state.value) wrong.state = true;
     if (Object.keys(wrong).length) {
       setEditing(true);
       setBad(wrong);
-      setTimeout(() => document.getElementById(wrong.aadhaarNumber ? "drv-aadhaarNumber" : "drv-mobile")?.focus(), 0);
+      setTimeout(() => document.getElementById(`drv-${Object.keys(wrong)[0]}`)?.focus(), 0);
       return;
     }
     if (!agreed) return setProblem("needConsent");
@@ -250,8 +255,36 @@ export function DriverStart({
           {KEYS.map((key) => {
             const field = form.fields.find((f) => f.key === key);
             if (!field) return null;
-            // The mobile came with the lead: only asked when it is missing or the portal refused it.
+            // The ABHA mobile came with the lead: only asked when it is missing or the portal refused it. The eligibility
+            // check shows it, because the OTP goes to that number.
             if (key === "mobile" && field.prefilled && !form.fixes?.mobile) return null;
+            if (key === "state") {
+              return (
+                <div className="drv-field" key={key}>
+                  <label htmlFor="drv-state">{t.state}</label>
+                  <select
+                    id="drv-state"
+                    data-testid="input-state"
+                    className={`drv-input${bad.state || form.fixes?.state ? " bad" : ""}`}
+                    value={values.state ?? field.value ?? ""}
+                    onChange={(e) => {
+                      setValues((v) => ({ ...v, state: e.target.value }));
+                      setBad((b) => ({ ...b, state: false }));
+                    }}
+                  >
+                    <option value="">{plain.pickState}</option>
+                    {(field.options ?? []).map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                  {bad.state && (
+                    <p role="alert" className="err">
+                      {t.badState}
+                    </p>
+                  )}
+                </div>
+              );
+            }
             const isAadhaar = key === "aadhaarNumber";
             const mustType = !field.prefilled;
             return (
@@ -289,7 +322,7 @@ export function DriverStart({
                       autoComplete="off"
                       maxLength={isAadhaar ? 12 : 10}
                       placeholder={field.hint ?? ""}
-                      value={values[key]}
+                      value={values[key] ?? ""}
                       onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
                     />
                     <small>

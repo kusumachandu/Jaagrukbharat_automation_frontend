@@ -1,7 +1,7 @@
 "use client";
 
 import { BRAND_NAME, SUPPORT_PHONE } from "@/lib/brand";
-import { DRIVER_TEXT, DriverText } from "@/lib/driverText";
+import { AYUSHMAN_TEXT, DRIVER_TEXT, isEligibilityCampaign } from "@/lib/driverText";
 
 /** One line in both languages: Hindi first, the same thing in English underneath. */
 function Both({ hi, en }: { hi: string; en: string }) {
@@ -13,20 +13,29 @@ function Both({ hi, en }: { hi: string; en: string }) {
   );
 }
 
-const keys = Object.keys(DRIVER_TEXT.en) as Array<keyof DriverText>;
-/** Every message as Hindi + English, ready to place in the page. */
-export const BOTH = Object.fromEntries(keys.map((k) => [k, <Both key={k} hi={DRIVER_TEXT.hi[k]} en={DRIVER_TEXT.en[k]} />])) as Record<
-  keyof DriverText,
-  React.ReactNode
->;
-/** The same two languages on one line, for the few places that only take plain text (a picture's description, a placeholder). */
-export const PLAIN = Object.fromEntries(keys.map((k) => [k, `${DRIVER_TEXT.hi[k]} / ${DRIVER_TEXT.en[k]}`])) as Record<keyof DriverText, string>;
+type Key = keyof typeof DRIVER_TEXT.en;
+const keys = Object.keys(DRIVER_TEXT.en) as Key[];
 
-export type DriverBoth = typeof BOTH;
+export type DriverBoth = Record<Key, React.ReactNode>;
+type DriverPlain = Record<Key, string>;
+
+/**
+ * Every message as Hindi + English, ready to place in the page; and the same two on one line, for the few places that
+ * only take plain text (a picture's description, a placeholder).
+ */
+function build(text: typeof DRIVER_TEXT): { t: DriverBoth; plain: DriverPlain } {
+  return {
+    t: Object.fromEntries(keys.map((k) => [k, <Both key={k} hi={text.hi[k]} en={text.en[k]} />])) as DriverBoth,
+    plain: Object.fromEntries(keys.map((k) => [k, `${text.hi[k]} / ${text.en[k]}`])) as DriverPlain,
+  };
+}
+
+const ABHA = build(DRIVER_TEXT);
+const AYUSHMAN = build(AYUSHMAN_TEXT);
 
 /** Hindi and English are always shown together: nobody has to find a language button first. */
-export function useDriverLang(): { t: DriverBoth; plain: typeof PLAIN } {
-  return { t: BOTH, plain: PLAIN };
+export function useDriverLang(campaign?: string): { t: DriverBoth; plain: DriverPlain } {
+  return isEligibilityCampaign(campaign) ? AYUSHMAN : ABHA;
 }
 
 /** The frame of every driver screen: both partners' logos, the language switch, and a way to call for help. */

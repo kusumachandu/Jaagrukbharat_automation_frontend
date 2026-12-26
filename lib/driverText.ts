@@ -159,8 +159,67 @@ const hi: typeof en = {
   reasonOther: "सरकारी वेबसाइट पर कुछ गड़बड़ हो गई।",
 };
 
-export const DRIVER_TEXT: Record<Lang, typeof en> = { en, hi };
 export type DriverText = typeof en;
+
+// The Ayushman eligibility check says some things differently. Only those are listed; the rest is shared.
+const ayushmanEn = {
+  cardTitle: "Check your free Ayushman treatment",
+  cardSub: "It is free and takes about 5 minutes.",
+  keepPhone: "Keep your phone near you. An OTP will come on your mobile number.",
+  consent:
+    "I agree to share my Aadhaar number, mobile number and state with Jaagruk Bharat to check my Ayushman Bharat eligibility on the government website.",
+  inProgressTitle: "We are checking",
+  doneTitle: "Your check is finished",
+  openCard: "See my result",
+  failedTitle: "We could not finish the check",
+  captchaTitle: "Write the letters in the picture",
+  captchaBody: "Write exactly what you see. Capital and small letters matter.",
+  captchaWrong: "That was not correct. Please try the new one.",
+};
+
+const ayushmanHi: typeof ayushmanEn = {
+  cardTitle: "अपना आयुष्मान मुफ़्त इलाज जाँचें",
+  cardSub: "यह मुफ़्त है और लगभग 5 मिनट लगते हैं।",
+  keepPhone: "अपना फ़ोन पास रखें। आपके मोबाइल नंबर पर OTP आएगा।",
+  consent:
+    "मैं सरकारी वेबसाइट पर आयुष्मान भारत की पात्रता जाँचने के लिए अपना आधार नंबर, मोबाइल नंबर और राज्य Jaagruk Bharat को देने के लिए सहमत हूँ।",
+  inProgressTitle: "जाँच चल रही है",
+  doneTitle: "आपकी जाँच पूरी हो गई",
+  openCard: "मेरा नतीजा देखें",
+  failedTitle: "जाँच पूरी नहीं हो पाई",
+  captchaTitle: "तस्वीर में लिखे अक्षर लिखें",
+  captchaBody: "जैसा दिख रहा है वैसा ही लिखें। बड़े और छोटे अक्षर का ध्यान रखें।",
+  captchaWrong: "वह सही नहीं था। नया वाला लिखें।",
+};
+
+/** Words only the eligibility screens have. */
+const resultEn = {
+  state: "Your state",
+  pickState: "Pick your state",
+  badState: "Please pick your state",
+  eligibleTitle: "You are eligible for Ayushman",
+  eligibleBody: "The government website shows that you can get this scheme.",
+  notEligibleTitle: "You are not eligible right now",
+  notEligibleBody: "The government website does not show you for this scheme.",
+};
+
+const resultHi: typeof resultEn = {
+  state: "आपका राज्य",
+  pickState: "अपना राज्य चुनें",
+  badState: "अपना राज्य चुनें",
+  eligibleTitle: "आप आयुष्मान के लिए पात्र हैं",
+  eligibleBody: "सरकारी वेबसाइट के अनुसार आपको इस योजना का लाभ मिल सकता है।",
+  notEligibleTitle: "अभी आप पात्र नहीं हैं",
+  notEligibleBody: "सरकारी वेबसाइट पर इस योजना में आपका नाम नहीं दिख रहा है।",
+};
+
+export const DRIVER_TEXT: Record<Lang, DriverText & typeof resultEn> = { en: { ...en, ...resultEn }, hi: { ...hi, ...resultHi } };
+export const AYUSHMAN_TEXT: typeof DRIVER_TEXT = {
+  en: { ...DRIVER_TEXT.en, ...ayushmanEn },
+  hi: { ...DRIVER_TEXT.hi, ...ayushmanHi },
+};
+
+export const isEligibilityCampaign = (campaign?: string): boolean => campaign === "eicherayushman";
 
 /** The server's English failure reason, said in the driver's language (the ABHA fix messages in services.config). */
 export function plainReason<V>(t: Record<"reasonOther" | "reasonAadhaar" | "reasonMobileFull" | "reasonMobile", V>, reason?: string): V {

@@ -4,20 +4,21 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 import { publicSession } from "@/lib/public-api";
 import { PublicAwaiting, PublicSessionView, RunStatus } from "@/lib/types";
 import { OtpBoxes } from "@/components/session/OtpBoxes";
-import { plainReason } from "@/lib/driverText";
+import { isEligibilityCampaign, plainReason } from "@/lib/driverText";
 import { DriverBoth, DriverMessage, DriverShell, useDriverLang } from "./DriverShell";
 
 // The session window for a partner campaign's driver. One thing at a time, chosen by what the run is waiting for,
 // in the driver's language: none of the server's progress text is shown.
 export function DriverSession({ runId, sessionKey, view }: { runId: string; sessionKey: string; view: PublicSessionView }) {
-  const { t, plain } = useDriverLang();
+  const { t, plain } = useDriverLang(view.campaign);
+  const eligibility = isEligibilityCampaign(view.campaign);
   const { awaiting, summary, status } = view;
   const finished = status === RunStatus.SUCCESS || status === RunStatus.FAILED || status === RunStatus.CANCELLED;
   const pct = summary.stepsTotal > 0 ? Math.round((summary.stepsDone / summary.stepsTotal) * 100) : 5;
 
   let body: React.ReactNode;
   if (!finished && awaiting?.canAnswer) {
-    body = <Ask key={awaiting.prompt} t={t} plain={plain} runId={runId} sessionKey={sessionKey} awaiting={awaiting} />;
+    body = <Ask key={awaiting.prompt} t={t} plain={plain} eligibility={eligibility} runId={runId} sessionKey={sessionKey} awaiting={awaiting} />;
   } else if (!finished && awaiting) {
     body = (
       <div data-testid="on-hold">
@@ -33,6 +34,18 @@ export function DriverSession({ runId, sessionKey, view }: { runId: string; sess
           </div>
           <div className="drv-spin" aria-hidden />
         </DriverMessage>
+      </div>
+    );
+  } else if (status === RunStatus.SUCCESS && eligibility) {
+    // Both answers are results: "not eligible" is not a failed try.
+    const no = summary.result?.tone === "negative";
+    body = (
+      <div data-testid={no ? "not-eligible" : "eligible"}>
+        {summary.result ? (
+          <DriverMessage icon={no ? "ℹ️" : "✅"} title={no ? t.notEligibleTitle : t.eligibleTitle} body={no ? t.notEligibleBody : t.eligibleBody} />
+        ) : (
+          <DriverMessage icon="✅" title={t.doneTitle} body={t.weWillCall} />
+        )}
       </div>
     );
   } else if (status === RunStatus.SUCCESS && summary.result?.tone !== "negative") {
@@ -75,7 +88,7 @@ export function DriverSession({ runId, sessionKey, view }: { runId: string; sess
   );
 }
 
-function Ask({ t, plain, runId, sessionKey, awaiting }: { t: DriverBoth; plain: Record<string, string>; runId: string; sessionKey: string; awaiting: PublicAwaiting }) {
+function Ask({ t, plain, eligibility, runId, sessionKey, awaiting }: { t: DriverBoth; plain: Record<string, string>; eligibility: boolean; runId: string; sessionKey: string; awaiting: PublicAwaiting }) {
   const [value, setValue] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -137,7 +150,7 @@ function Ask({ t, plain, runId, sessionKey, awaiting }: { t: DriverBoth; plain: 
             💬
           </div>
           <h2>{t.otpTitle}</h2>
-          <p className="hint">{/mobile/i.test(awaiting.prompt) && !/aadhaar/i.test(awaiting.prompt) ? t.otpMobile : t.otpAadhaar}</p>
+          <p className="hint">{eligibility || (/mobile/i.test(awaiting.prompt) && !/aadhaar/i.test(awaiting.prompt)) ? t.otpMobile : t.otpAadhaar}</p>
           <p className="hint">{t.otpWhere}</p>
           {wasWrong && (
             <p role="alert" className="note bad">
@@ -173,12 +186,16 @@ function Ask({ t, plain, runId, sessionKey, awaiting }: { t: DriverBoth; plain: 
           <input
             data-testid="prompt-input"
             className="field"
-            inputMode="numeric"
+            // ABHA asks a sum; the Ayushman portal shows letters and digits.
+            inputMode={eligibility ? "text" : "numeric"}
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             autoComplete="off"
-            maxLength={4}
+            maxLength={eligibility ? 10 : 4}
             placeholder={plain.answer}
             value={value}
-            onChange={(e) => setValue(e.target.value.replace(/[^\d]/g, ""))}
+            onChange={(e) => setValue(e.target.value.replace(eligibility ? /\s/g : /[^\d]/g, ""))}
           />
         </>
       )}
