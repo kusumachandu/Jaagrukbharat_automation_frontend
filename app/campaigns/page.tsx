@@ -275,9 +275,9 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
           <section className="mb-5 text-sm text-text-muted" data-testid="campaign-status">
             <p>
               {followUp
-                ? "A driver is added when their ABHA card succeeds, and gets the link a few minutes later"
-                : `Links go out ${status.waveSize} at a time, every ${status.waveMinutes} minutes`}
-              , {status.hours} India time. Running now{followUp ? " (ABHA and Ayushman together)" : ""}:{" "}
+                ? `A driver is added when their ABHA card succeeds, and gets the link within seconds, at any time of day. Reminders go ${status.hours} India time`
+                : `Links go out ${status.waveSize} at a time, every ${status.waveMinutes} minutes, ${status.hours} India time`}
+              . Running now{followUp ? " (ABHA and Ayushman together)" : ""}:{" "}
               <span className="text-text-primary">{status.activeRuns}</span> of {status.maxRuns}.
             </p>
             {warnings.map((w) => (
