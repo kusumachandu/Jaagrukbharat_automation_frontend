@@ -14,6 +14,8 @@ const CAMPAIGNS = [
   { key: "eicher", tab: "ABHA card", env: "EICHER" },
   // Made automatically from the ABHA successes, so it has a report but no upload.
   { key: "eicherayushman", tab: "Ayushman eligibility", env: "EICHER_AYUSHMAN" },
+  // A contact list (name and mobile), sent one lot at a time.
+  { key: "eicherdirect", tab: "Ayushman campaign", env: "EICHER_DIRECT" },
 ];
 const NO_LOT = "(none)";
 const ALL_LOTS = "All lots";
@@ -33,6 +35,7 @@ interface Status {
   workerConcurrency: number;
   activeRuns: number;
   followUp?: { on: boolean };
+  manualLots?: boolean;
 }
 
 interface Lead {
@@ -52,7 +55,7 @@ interface Lead {
 }
 
 interface Summary {
-  lots: Array<{ name: string; count: number }>;
+  lots: Array<{ name: string; count: number; held?: number }>;
   total: number;
   toCall: number;
   counts: Record<string, number>;
@@ -78,6 +81,8 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
   const CAMPAIGN = campaign;
   const env = CAMPAIGNS.find((c) => c.key === campaign)!.env;
   const followUp = campaign === "eicherayushman";
+  const contactList = campaign === "eicherdirect";
+  const eligibility = followUp || contactList;
   const { user, loading } = useRequireAuth();
   const { isSuperAdmin, readOnly } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
@@ -167,6 +172,22 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
     }
   }
 
+  async function setLotSending(name: string, send: boolean, count: number) {
+    const question = send
+      ? `Send the WhatsApp link to ${count} people in "${name}"? Messages go out in small groups during sending hours.`
+      : `Stop sending "${name}"? Links already sent keep working.`;
+    if (!window.confirm(question)) return;
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.post<{ changed: number }>(`/campaigns/${CAMPAIGN}/lots`, { lot: name, send });
+      setNotice(send ? `${res.changed} links will go out from "${name}".` : `${res.changed} links held back in "${name}".`);
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not change the lot");
+    }
+  }
+
   async function saveCall(lead: Lead, result: string, note: string) {
     setError(null);
     try {
@@ -217,7 +238,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
     if (!status.templateSet) warnings.push(`${env}_LINK_TEMPLATE is not set: no link can be sent.`);
     if (!status.linkBaseSet) warnings.push("START_LINK_BASE is not set: the links will not open.");
     if (status.followUp && !status.followUp.on) warnings.push(`Off (${env}_FOLLOWUP): drivers who finish their ABHA card now are not added here.`);
-    if (!followUp && !status.wavesOn) warnings.push("Sending is off (EICHER_WAVES). Imported drivers wait until it is turned on.");
+    if (!followUp && !status.wavesOn) warnings.push(`Sending is off (${env}_WAVES). Imported people wait until it is turned on.`);
     else if (!status.inSendingHours) warnings.push(`Outside sending hours (${status.hours}, India time). Sending resumes then.`);
     if (status.workerConcurrency < status.maxRuns)
       warnings.push(
@@ -244,6 +265,8 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
               <option value="">All outcomes</option>
               <option value="success">Success</option>
               <option value="failed">Failed</option>
+              {eligibility && <option value="eligible">Eligible</option>}
+              {eligibility && <option value="not_eligible">Not eligible</option>}
             </select>
             <button
               className="btn-ghost"
@@ -276,7 +299,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
             <p>
               {followUp
                 ? `A driver is added when their ABHA card succeeds, and gets the link within seconds, at any time of day. Reminders go ${status.hours} India time`
-                : `Links go out ${status.waveSize} at a time, every ${status.waveMinutes} minutes, ${status.hours} India time`}
+                : `${contactList ? "Once you press Send for a lot, links" : "Links"} go out ${status.waveSize} at a time, every ${status.waveMinutes} minutes, ${status.hours} India time`}
               . Running now{followUp ? " (ABHA and Ayushman together)" : ""}:{" "}
               <span className="text-text-primary">{status.activeRuns}</span> of {status.maxRuns}.
             </p>
@@ -298,7 +321,11 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
               }}
               accept=".xlsx,.csv"
               maxBytes={2 * 1024 * 1024}
-              hint="Columns: Name, Area, Aadhaar (may be empty), Mobile, Driver · only rows with Driver = TRUE are imported · up to 600 rows per lot"
+              hint={
+                contactList
+                  ? "Columns: Name, Mobile (Area = state, if you have it) · a long sheet is split into lots of 600 · nothing is sent until you press Send for a lot"
+                  : "Columns: Name, Area, Aadhaar (may be empty), Mobile, Driver · only rows with Driver = TRUE are imported · up to 600 rows per lot"
+              }
               testId="campaign-file"
             />
             <div className="flex flex-wrap justify-end items-center gap-2 mt-3">
@@ -321,7 +348,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
                 onClick={() => send(false)}
                 data-testid="campaign-import"
               >
-                {busy ? "Working…" : "Import drivers"}
+                {busy ? "Working…" : contactList ? "Import contacts" : "Import drivers"}
               </button>
             </div>
             {upload && (
@@ -372,6 +399,27 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
                 </button>
               ))}
             </div>
+            {status?.manualLots && isSuperAdmin && (
+              <ul className="mb-2 space-y-1" data-testid="lot-sending">
+                {lotList
+                  .filter((l) => lot === ALL_LOTS || l.name === lot)
+                  .map((l) => (
+                    <li key={l.name} className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                      <span className="text-text-primary">{l.name}</span>
+                      <span>{l.held ? `${l.held} of ${l.count} waiting for you` : "released"}</span>
+                      {l.held ? (
+                        <button className="btn-ghost !text-signal !border-signal/50" onClick={() => setLotSending(l.name, true, l.held!)}>
+                          Send
+                        </button>
+                      ) : (
+                        <button className="btn-ghost" onClick={() => setLotSending(l.name, false, l.count)}>
+                          Stop sending
+                        </button>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
             <p className="text-xs text-text-muted" data-testid="lot-summary">
               {lot === ALL_LOTS ? "All lots" : lot}: {summary?.total ?? 0} drivers · {counts.get("Success") ?? 0} done ·{" "}
               {[...counts].filter(([k]) => k.startsWith("Failed")).reduce((n, [, v]) => n + v, 0)} failed · {counts.get("Link not sent yet") ?? 0} waiting for their link ·{" "}
@@ -397,7 +445,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
           <table className="w-full text-xs font-mono" data-testid="campaign-leads">
             <thead className="bg-ink-panel text-text-muted text-left">
               <tr>
-                {["Driver", ...(lot === ALL_LOTS ? ["Lot"] : []), "Mobile", "Status", ...(followUp ? ["Eligibility"] : []), "Call", "Call result", "Note", ""].map((h, i) => (
+                {["Driver", ...(lot === ALL_LOTS ? ["Lot"] : []), "Mobile", "Status", ...(eligibility ? ["Eligibility"] : []), "Call", "Call result", "Note", ""].map((h, i) => (
                   <th key={i} className="px-3 py-2">
                     {h}
                   </th>
@@ -422,7 +470,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
                     {l.tries > 0 && <span className="text-text-dim"> · {l.tries} tries</span>}
                     {l.failureReason && <div className="text-text-dim max-w-xs">{l.failureReason}</div>}
                   </td>
-                  {followUp && <td className={`px-3 py-2 ${l.eligibility === "Eligible" ? "text-ok" : ""}`}>{l.eligibility || "—"}</td>}
+                  {eligibility && <td className={`px-3 py-2 ${l.eligibility === "Eligible" ? "text-ok" : ""}`}>{l.eligibility || "—"}</td>}
                   <td className="px-3 py-2 text-warn">{l.call}</td>
                   <td className="px-3 py-2">
                     <select aria-label={`Call result for ${l.name}`} className="input !py-1 !text-xs" value={l.callResult} onChange={(e) => saveCall(l, e.target.value, l.callNote)}>
@@ -460,7 +508,7 @@ function CampaignView({ campaign, onSwitch }: { campaign: string; onSwitch: (key
               ))}
               {!shown.length && (
                 <tr>
-                  <td colSpan={followUp ? 9 : 8} className="px-3 py-6 text-center text-text-muted">
+                  <td colSpan={eligibility ? 9 : 8} className="px-3 py-6 text-center text-text-muted">
                     {summary?.total ? "Nobody in this list." : followUp ? "No drivers yet." : "No drivers imported yet."}
                   </td>
                 </tr>

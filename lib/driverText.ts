@@ -219,7 +219,7 @@ export const AYUSHMAN_TEXT: typeof DRIVER_TEXT = {
   hi: { ...DRIVER_TEXT.hi, ...ayushmanHi },
 };
 
-export const isEligibilityCampaign = (campaign?: string): boolean => campaign === "eicherayushman";
+export const isEligibilityCampaign = (campaign?: string): boolean => campaign === "eicherayushman" || campaign === "eicherdirect";
 
 /** The server's English failure reason, said in the driver's language (the ABHA fix messages in services.config). */
 export function plainReason<V>(t: Record<"reasonOther" | "reasonAadhaar" | "reasonMobileFull" | "reasonMobile", V>, reason?: string): V {

@@ -94,9 +94,12 @@ export function DriverStart({
   openSession: (runId: string, sessionKey: string) => void;
 }) {
   const { t, plain } = useDriverLang(view.campaign);
-  const KEYS = isEligibilityCampaign(view.campaign) ? AYUSHMAN_KEYS : ABHA_KEYS;
+  const eligibility = isEligibilityCampaign(view.campaign);
+  const KEYS = eligibility ? AYUSHMAN_KEYS : ABHA_KEYS;
   const [form, setForm] = useState<PublicReviewForm | null>(null);
   const [editing, setEditing] = useState(false);
+  // The eligibility check shows the mobile number we hold as it is; the box appears only if they want another one.
+  const [changeMobile, setChangeMobile] = useState(false);
   const [values, setValues] = useState<Record<Key, string>>({ aadhaarNumber: "" });
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -312,7 +315,7 @@ export function DriverStart({
                     </small>
                     <small>{t.checkAadhaar}</small>
                   </>
-                ) : editing ? (
+                ) : editing && !(eligibility && !isAadhaar && field.prefilled && !changeMobile && !bad[key] && !form.fixes?.[key]) ? (
                   <>
                     <input
                       id={`drv-${key}`}
@@ -333,6 +336,11 @@ export function DriverStart({
                 ) : (
                   <div className="drv-value" data-testid={`value-${key}`}>
                     {field.hint}
+                    {editing && (
+                      <button type="button" data-testid="change-mobile" className="drv-link" onClick={() => setChangeMobile(true)}>
+                        {t.change}
+                      </button>
+                    )}
                   </div>
                 )}
                 {bad[key] && (
